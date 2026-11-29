@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
+	"github.com/gr1ksdev/UnoKamikaze/internal/x1"
 	"github.com/mymmrac/telego"
 )
 
@@ -52,6 +54,8 @@ type Bot struct {
 	cbHandler        *CallbackHandler
 	inlineHandler    *InlineHandler
 	current          *currentGameTracker
+	x1Tracker        *x1Tracker
+	x1Repo           x1.Repository
 	logger           *slog.Logger
 	usernamePublic   atomic.Value
 	username         string
@@ -113,6 +117,12 @@ func (b *Bot) SetAvatarFetcher(fetcher AvatarFetcher) {
 	b.cmdHandler.avatarFetcher = fetcher
 }
 
+// SetX1Repository enables the global duel history and the end-of-duel message.
+func (b *Bot) SetX1Repository(repository x1.Repository) {
+	b.x1Repo = repository
+	b.cmdHandler.x1Repo = repository
+}
+
 func (b *Bot) SetTurnTimeout(timeout time.Duration) { b.turnTimeout = timeout }
 func (b *Bot) SetTurnMin(min time.Duration)         { b.turnMin = min }
 func (b *Bot) SetTransport(cfg TransportConfig)     { b.transport = cfg.normalized() }
@@ -126,7 +136,7 @@ func New(api BotAPI, service *game.Service, tokens *TokenStore, renderer *Render
 	if renderer == nil {
 		renderer = NewRenderer(nil)
 	}
-	b := &Bot{api: api, service: service, tokens: tokens, renderer: renderer, logger: logger, turnMin: 15 * time.Second, transport: TransportConfig{Mode: TransportPolling, ListenAddr: defaultWebhookListenAddr}, dedupe: newUpdateDeduper(time.Now), retrySleep: waitContext, current: newCurrentGameTracker()}
+	b := &Bot{api: api, service: service, tokens: tokens, renderer: renderer, logger: logger, turnMin: 15 * time.Second, transport: TransportConfig{Mode: TransportPolling, ListenAddr: defaultWebhookListenAddr}, dedupe: newUpdateDeduper(time.Now), retrySleep: waitContext, current: newCurrentGameTracker(), x1Tracker: newX1Tracker()}
 	b.inlineHandler = NewInlineHandler(api, service, renderer, tokens, tokenTTL, nil, logger)
 	b.inlineHandler.current = b.current
 	b.dispatcher = NewDispatcher(logger, func(ctx context.Context, q *telego.InlineQuery) { b.inlineHandler.HandleInlineQuery(ctx, q) })
@@ -134,6 +144,9 @@ func New(api BotAPI, service *game.Service, tokens *TokenStore, renderer *Render
 	b.cmdHandler = NewCommandHandler(api, service, renderer, tokens, "", logger)
 	b.cmdHandler.current = b.current
 	b.cbHandler = NewCallbackHandler(api, service, renderer, tokens, logger)
+	b.cbHandler.current = b.current
+	b.cbHandler.x1Tracker = b.x1Tracker
+	b.cmdHandler.x1Tracker = b.x1Tracker
 	return b
 }
 
@@ -168,7 +181,8 @@ func (b *Bot) registerCommands(ctx context.Context) error {
 	// Command names are English everywhere; descriptions stay Portuguese.
 	registrations := []telego.SetMyCommandsParams{
 		{
-			Commands: []telego.BotCommand{{Command: "start", Description: "Conhecer o UnoKamikaze"}},
+			// Full list as a fallback when a more specific scope fails to register.
+			Commands: commandList(),
 			Scope:    &telego.BotCommandScopeDefault{Type: telego.ScopeTypeDefault},
 		},
 		{
@@ -181,11 +195,45 @@ func (b *Bot) registerCommands(ctx context.Context) error {
 		},
 	}
 	for i := range registrations {
+		scope := registrations[i].Scope.ScopeType()
 		if err := b.api.SetMyCommands(ctx, &registrations[i]); err != nil {
-			b.logger.Warn("failed to register bot commands with Telegram", "scope", registrations[i].Scope.ScopeType(), "error", err.Error())
+			b.logger.Warn("failed to register bot commands with Telegram", "scope", scope, "error", err.Error())
+			continue
 		}
+		names := make([]string, 0, len(registrations[i].Commands))
+		for _, command := range registrations[i].Commands {
+			names = append(names, command.Command)
+		}
+		b.logger.InfoContext(ctx, "bot commands registered", "scope", scope, "commands", strings.Join(names, ","))
+		b.verifyCommands(ctx, registrations[i].Scope)
 	}
 	return nil
+}
+
+// verifyCommands reads back what Telegram actually stores for a scope. A
+// language-specific list set via BotFather takes precedence over the generic
+// one, so remove those shadows to make the bot's Portuguese list authoritative.
+func (b *Bot) verifyCommands(ctx context.Context, scope telego.BotCommandScope) {
+	stored, err := b.api.GetMyCommands(ctx, &telego.GetMyCommandsParams{Scope: scope})
+	if err != nil {
+		b.logger.Warn("failed to verify bot commands with Telegram", "scope", scope.ScopeType(), "error", err.Error())
+		return
+	}
+	names := make([]string, 0, len(stored))
+	for _, command := range stored {
+		names = append(names, command.Command)
+	}
+	b.logger.InfoContext(ctx, "telegram commands confirmed", "scope", scope.ScopeType(), "commands", strings.Join(names, ","))
+	for _, language := range []string{"pt", "en", "es"} {
+		shadow, err := b.api.GetMyCommands(ctx, &telego.GetMyCommandsParams{Scope: scope, LanguageCode: language})
+		if err != nil || len(shadow) == 0 {
+			continue
+		}
+		b.logger.Warn("language-specific commands shadow the bot list; removing", "scope", scope.ScopeType(), "language", language)
+		if err := b.api.DeleteMyCommands(ctx, &telego.DeleteMyCommandsParams{Scope: scope, LanguageCode: language}); err != nil {
+			b.logger.Warn("failed to remove language-specific commands", "scope", scope.ScopeType(), "language", language, "error", err.Error())
+		}
+	}
 }
 
 // longPollingParams must include a positive Timeout. telego only applies its

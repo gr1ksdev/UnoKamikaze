@@ -21,6 +21,7 @@ type RoomType string
 const (
 	RoomGroup RoomType = "group"
 	RoomFree  RoomType = "free"
+	RoomDuel  RoomType = "duel"
 )
 
 // GameMode is the persisted mode label. Only the house rules exist; the
@@ -140,10 +141,13 @@ func (r Result) Validate() error {
 	if roomType == "" { // Historical results and callers are group-scoped.
 		roomType = RoomGroup
 	}
-	if r.Origin != "" && r.Origin != "inline" && r.Origin != "webapp" {
+	if r.Origin != "" && r.Origin != "inline" && r.Origin != "webapp" && r.Origin != "x1" {
 		return ErrInvalid
 	}
-	if (roomType != RoomGroup && roomType != RoomFree) || (roomType == RoomGroup && r.ChatID == 0) || (roomType == RoomFree && r.ChatID != 0) || r.GameID == "" || !r.GameMode.Valid() || !r.RankingSystem.Valid() || r.ConfigRevision <= 0 || r.StartedAt.IsZero() || r.FinishedAt.Before(r.StartedAt) || r.FinalRevision == 0 || r.FinalRevision > 1<<63-1 || len(r.Players) == 0 {
+	if (roomType != RoomGroup && roomType != RoomFree && roomType != RoomDuel) || ((roomType == RoomGroup || roomType == RoomDuel) && r.ChatID == 0) || (roomType == RoomFree && r.ChatID != 0) || r.GameID == "" || !r.GameMode.Valid() || !r.RankingSystem.Valid() || r.ConfigRevision <= 0 || r.StartedAt.IsZero() || r.FinishedAt.Before(r.StartedAt) || r.FinalRevision == 0 || r.FinalRevision > 1<<63-1 || len(r.Players) == 0 {
+		return ErrInvalid
+	}
+	if roomType == RoomDuel && (r.Origin != "x1" || r.FinishReason != "completed" || len(r.Players) != 2 || r.EligibleCount() != 2) {
 		return ErrInvalid
 	}
 	if r.FinishReason != "completed" && r.FinishReason != "departure" {

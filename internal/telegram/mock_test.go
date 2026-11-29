@@ -25,26 +25,31 @@ type mockBotAPI struct {
 	ChatMemberErr      error
 	ChatMembers        map[int64]telego.ChatMember
 
-	SentMessages         []telego.SendMessageParams
-	SentStickers         []telego.SendStickerParams
-	SentPhotos           []telego.SendPhotoParams
-	SendPhotoErr         error
-	SendPhotoFileIDErr   error
-	PhotoFileID          string
-	SentPhotoSignal      chan struct{}
-	SendPhotoCtx         context.Context
-	SendPhotoCtxErr      error
-	SentReactions        []telego.SetMessageReactionParams
-	DeletedMessages      []telego.DeleteMessageParams
-	EditedMessages       []telego.EditMessageTextParams
-	EditedMarkups        []telego.EditMessageReplyMarkupParams
-	AnsweredInlines      []telego.AnswerInlineQueryParams
-	inlineQueryErr       error
-	AnsweredCallbacks    []telego.AnswerCallbackQueryParams
-	RegisteredCommands   []telego.BotCommand
-	CommandRegistrations []telego.SetMyCommandsParams
-	DeletedCommandScopes []telego.BotCommandScope
-	SentMessageSignal    chan struct{}
+	SentMessages            []telego.SendMessageParams
+	SentRichMessages        []telego.SendRichMessageParams
+	SendRichMessageErr      error
+	SentStickers            []telego.SendStickerParams
+	SentPhotos              []telego.SendPhotoParams
+	SendPhotoErr            error
+	SendPhotoFileIDErr      error
+	PhotoFileID             string
+	SentPhotoSignal         chan struct{}
+	SendPhotoCtx            context.Context
+	SendPhotoCtxErr         error
+	SentReactions           []telego.SetMessageReactionParams
+	DeletedMessages         []telego.DeleteMessageParams
+	EditedMessages          []telego.EditMessageTextParams
+	EditedMarkups           []telego.EditMessageReplyMarkupParams
+	AnsweredInlines         []telego.AnswerInlineQueryParams
+	inlineQueryErr          error
+	AnsweredCallbacks       []telego.AnswerCallbackQueryParams
+	RegisteredCommands      []telego.BotCommand
+	MyCommands              []telego.BotCommand
+	MyCommandsByLanguage    map[string][]telego.BotCommand
+	CommandRegistrations    []telego.SetMyCommandsParams
+	DeletedCommandScopes    []telego.BotCommandScope
+	DeletedCommandLanguages []string
+	SentMessageSignal       chan struct{}
 
 	UpdatesChan chan telego.Update
 }
@@ -125,10 +130,24 @@ func (m *mockBotAPI) SetMyCommands(ctx context.Context, params *telego.SetMyComm
 	return m.CommandsErr
 }
 
+func (m *mockBotAPI) GetMyCommands(ctx context.Context, params *telego.GetMyCommandsParams) ([]telego.BotCommand, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if params != nil && params.LanguageCode != "" && m.MyCommandsByLanguage != nil {
+		if commands, ok := m.MyCommandsByLanguage[params.LanguageCode]; ok {
+			return commands, nil
+		}
+	}
+	return m.MyCommands, nil
+}
+
 func (m *mockBotAPI) DeleteMyCommands(ctx context.Context, params *telego.DeleteMyCommandsParams) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.DeletedCommandScopes = append(m.DeletedCommandScopes, params.Scope)
+	if params != nil {
+		m.DeletedCommandLanguages = append(m.DeletedCommandLanguages, params.LanguageCode)
+	}
 	return m.CommandsErr
 }
 
@@ -170,6 +189,18 @@ func (m *mockBotAPI) SendMessage(ctx context.Context, params *telego.SendMessage
 	default:
 	}
 	return &telego.Message{MessageID: len(m.SentMessages)}, nil
+}
+
+func (m *mockBotAPI) SendRichMessage(ctx context.Context, params *telego.SendRichMessageParams) (*telego.Message, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if params != nil {
+		m.SentRichMessages = append(m.SentRichMessages, *params)
+	}
+	if m.SendRichMessageErr != nil {
+		return nil, m.SendRichMessageErr
+	}
+	return &telego.Message{MessageID: len(m.SentRichMessages)}, nil
 }
 
 func (m *mockBotAPI) SendSticker(ctx context.Context, params *telego.SendStickerParams) (*telego.Message, error) {

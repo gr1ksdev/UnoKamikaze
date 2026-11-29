@@ -15,6 +15,7 @@ import (
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 	"github.com/gr1ksdev/UnoKamikaze/internal/statscard"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
+	"github.com/gr1ksdev/UnoKamikaze/internal/x1"
 	"github.com/mymmrac/telego"
 	"golang.org/x/sync/singleflight"
 )
@@ -49,6 +50,8 @@ type CommandHandler struct {
 	renderGroup    singleflight.Group
 	renderCard     func(statscard.Data) ([]byte, error)
 	current        *currentGameTracker
+	x1Repo         x1.Repository
+	x1Tracker      *x1Tracker
 	knownUsers     groups.UserRepository
 	finalize       func(context.Context, game.Outcome) func()
 	groupConfigs   groups.Repository
@@ -253,6 +256,8 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 			h.handlePrivateRanking(ctx, msg.Chat.ID, int64(actorID))
 		case cmdStats:
 			h.handleStats(ctx, msg.Chat.ID, 0, actorID, "", msg.From.FirstName)
+		case cmdX1Hist:
+			h.handleX1History(ctx, msg.Chat.ID, int64(actorID), observedName(*msg.From))
 		default:
 			h.reply(ctx, msg.Chat.ID, fmt.Sprintf("⚠️ Este comando só pode ser utilizado em grupos. Adicione o bot a um grupo para jogar!\n\nUse %s para mais instruções.", commandName(cmdHelp)), nil)
 		}
@@ -300,6 +305,10 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 		h.handleStats(ctx, msg.Chat.ID, chatID, actorID, msg.Chat.Title, msg.From.FirstName)
 	case cmdNew:
 		h.handleNovoObserved(ctx, actorID, chatID, msg.Chat.Title, msg.From)
+	case cmdX1New:
+		h.handleX1New(ctx, msg, actorID, chatID)
+	case cmdX1Hist:
+		h.handleX1History(ctx, msg.Chat.ID, int64(actorID), observedName(*msg.From))
 	case cmdClose, cmdOpen:
 		h.handleRoomLock(ctx, actorID, chatID, id == cmdClose)
 	case cmdSkip:
@@ -1221,4 +1230,116 @@ func (h *CommandHandler) HandleMyChatMember(ctx context.Context, update *telego.
 	text := h.renderer.RenderGroupWelcome(config)
 	buttons := makeGroupWelcomeButtons(chatID)
 	h.reply(ctx, chatID, text, buttons)
+}
+
+// handleX1New opens a head-to-head challenge. The creator is the first player;
+// the second one joins by pressing the rich "Entrar" button in the group.
+func (h *CommandHandler) handleX1New(ctx context.Context, msg *telego.Message, actorID uno.PlayerID, chatID game.ChatID) {
+	if msg == nil || msg.From == nil {
+		return
+	}
+	games, err := h.service.FindPlayerGames(ctx, game.Actor{PlayerID: actorID})
+	if err != nil {
+		h.reply(ctx, msg.Chat.ID, "❌ Não foi possível verificar seus duelos. Tente novamente.", nil)
+		return
+	}
+	if len(games) > 0 {
+		h.reply(ctx, msg.Chat.ID, "⚠️ Você já tem uma partida em andamento. Encerre-a antes de abrir um duelo.", nil)
+		return
+	}
+	config := groups.Defaults(int64(chatID))
+	if h.groupConfigs != nil {
+		config, err = h.groupConfigs.GetOrCreateGroupConfig(ctx, int64(chatID))
+		if err != nil {
+			h.reply(ctx, msg.Chat.ID, "❌ Não foi possível carregar a configuração do grupo. Tente novamente.", nil)
+			return
+		}
+	}
+	if h.knownUsers != nil {
+		_ = h.knownUsers.ObserveGroupUser(ctx, groups.KnownUser{ChatID: int64(chatID), UserID: int64(actorID), DisplayName: observedName(*msg.From), Username: msg.From.Username, LastSeenAt: time.Now().UTC()})
+	}
+	req := game.CreateRequest{
+		GroupConfig: config.Snapshot(),
+		ChatName:    msg.Chat.Title,
+		Rules:       uno.CaseiroRules(),
+		Kind:        game.KindX1,
+	}
+	actor := game.Actor{PlayerID: actorID, ChatID: chatID}
+	outcome, err := h.service.Create(ctx, actor, req)
+	if err != nil {
+		if errors.Is(err, game.ErrChatOccupied) {
+			h.reply(ctx, msg.Chat.ID, "⚠️ Já existe uma partida aberta neste grupo. Use /state para ver.", nil)
+		} else {
+			h.reply(ctx, msg.Chat.ID, "❌ Não foi possível abrir o duelo. Tente novamente.", nil)
+		}
+		return
+	}
+	id := outcome.View.GameID
+	// The lobby starts empty: both duelists enter by pressing "Entrar".
+	view := outcome.View
+	text, markup := renderX1Challenge(view)
+	sendCtx, cancel := context.WithTimeout(ctx, x1SendTimeout)
+	sent, err := h.bot.SendMessage(sendCtx, &telego.SendMessageParams{
+		ChatID:          telego.ChatID{ID: msg.Chat.ID},
+		Text:            text,
+		ParseMode:       telego.ModeHTML,
+		ReplyParameters: replyParameters(ctx),
+		ReplyMarkup:     markup,
+	})
+	cancel()
+	if err != nil {
+		h.logger.WarnContext(ctx, "failed to send duel challenge", "game_id", id, "error", err)
+		return
+	}
+	messageID := 0
+	if sent != nil {
+		messageID = sent.MessageID
+	}
+	h.x1Tracker.Set(id, msg.Chat.ID, messageID)
+	go h.expireX1(id, actorID, chatID, messageID)
+}
+
+// expireX1 cancels an unanswered challenge. No result is produced because the
+// game never started, so no duel points are awarded.
+func (h *CommandHandler) expireX1(id uno.GameID, creatorID uno.PlayerID, chatID game.ChatID, messageID int) {
+	ctx, cancel := context.WithTimeout(context.Background(), x1ChallengeTimeout+x1SendTimeout)
+	defer cancel()
+	timer := time.NewTimer(x1ChallengeTimeout)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+		return
+	}
+	view, err := h.service.PublicView(ctx, id)
+	if err != nil || view.Kind != game.KindX1 || view.Phase != uno.Lobby || len(view.Players) >= 2 {
+		return
+	}
+	actor := game.Actor{PlayerID: creatorID, ChatID: chatID}
+	if _, err := h.service.Apply(ctx, actor, id, uno.Action{Type: uno.CancelGame, PlayerID: creatorID, Revision: view.Revision}); err != nil {
+		return
+	}
+	h.tokens.InvalidateGame(id)
+	h.x1Tracker.Delete(id)
+	text := renderX1Expired()
+	if messageID > 0 {
+		editX1Message(ctx, h.bot, int64(chatID), messageID, text)
+	}
+}
+
+// handleX1History sends the player's global head-to-head history as a rich
+// message, independent of the group where each duel happened.
+func (h *CommandHandler) handleX1History(ctx context.Context, chatID int64, userID int64, name string) {
+	if h.x1Repo == nil {
+		h.reply(ctx, chatID, "❌ Histórico de duelos não disponível no momento.", nil)
+		return
+	}
+	opponents, err := h.x1Repo.ListOpponents(ctx, userID)
+	if err != nil {
+		h.reply(ctx, chatID, "⚠️ Não foi possível consultar seu histórico de duelos. Tente novamente.", nil)
+		return
+	}
+	if err := sendX1Rich(ctx, h.bot, chatID, renderX1HistoryRich(name, opponents), renderX1History(name, opponents), replyParameters(ctx)); err != nil {
+		h.logger.WarnContext(ctx, "failed to send duel history", "user_id", userID, "error", err)
+	}
 }

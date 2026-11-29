@@ -86,6 +86,8 @@ português.
 | `/kill` | Cancela a partida (responsável, criador ou admin) |
 | `/settings` | Configura o sistema de ranking do grupo |
 | `/reset` | Recupera o grupo e limpa partida e histórico |
+| `/x1new` | Abre um duelo 1x1 no grupo (entrada e início por botões) |
+| `/x1history` | Seu histórico global de duelos |
 
 Em grupos e supergrupos, todo comando precisa mencionar o bot:
 `/new@SeuBot`. No privado, o sufixo é opcional.
@@ -124,6 +126,21 @@ de bloqueio; o 🚫 só aparece quando a vítima decide jogá-lo.
 `/stats` responde ao comando com `⏳ Gerando seu card...`, removida quando o
 card (ou o texto de fallback) é entregue. O card também responde ao comando e
 é reaproveitado por `file_id` enquanto os dados não mudam.
+
+---
+
+## Duelos 1x1 (`x1`)
+
+`/x1new@SeuBot` abre um desafio no grupo com o lobby vazio: os dois jogadores
+entram pelo botão **Entrar**; com dois inscritos, qualquer membro do grupo pode
+apertar **Jogar**. A partida usa as mesmas regras Caseiro e o mesmo
+menu inline das partidas normais.
+
+O vencedor recebe **1 ponto** no duelo e o perdedor nenhum. Esse placar é
+**global por jogador**: duelos em grupos diferentes somam no mesmo confronto
+direto, sem alterar o ranking mensal. `/x1history` mostra o histórico, e o fim
+de cada duelo publica o placar atualizado. Um jogador só pode ter um duelo (ou
+partida) ativo por vez; desafios sem adversário expiram em 2 minutos.
 
 ---
 

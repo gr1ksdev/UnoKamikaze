@@ -32,7 +32,7 @@ func TestResolveCommandOnlyAcceptsEnglish(t *testing.T) {
 
 func TestCommandListIsEnglishWithPortugueseDescriptions(t *testing.T) {
 	names := groupCommandNames()
-	for _, want := range []string{"new", "join", "start", "help", "settings"} {
+	for _, want := range []string{"new", "join", "start", "help", "settings", "x1new", "x1history"} {
 		if !contains(names, want) {
 			t.Fatalf("menu missing /%s", want)
 		}

@@ -20,6 +20,8 @@ type CallbackHandler struct {
 	service       *game.Service
 	renderer      *Renderer
 	tokens        *TokenStore
+	current       *currentGameTracker
+	x1Tracker     *x1Tracker
 	logger        *slog.Logger
 	groupsService *groups.Service
 	knownUsers    groups.UserRepository
@@ -72,6 +74,10 @@ func (h *CallbackHandler) HandleCallback(ctx context.Context, cq *telego.Callbac
 	switch {
 	case strings.HasPrefix(data, "start_"):
 		h.handleStartCallback(ctx, cq, strings.TrimPrefix(data, "start_"))
+	case strings.HasPrefix(data, "x1enter_"):
+		h.handleX1Enter(ctx, cq, strings.TrimPrefix(data, "x1enter_"))
+	case strings.HasPrefix(data, "x1play_"):
+		h.handleX1Play(ctx, cq, strings.TrimPrefix(data, "x1play_"))
 	case strings.HasPrefix(data, "cfg_"):
 		h.handleConfigCallback(ctx, cq, data)
 	case strings.HasPrefix(data, "view_"):
@@ -357,4 +363,105 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 		})
 
 	}
+}
+
+func (h *CallbackHandler) answerX1(ctx context.Context, cq *telego.CallbackQuery, text string, alert bool) {
+	_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
+		CallbackQueryID: cq.ID,
+		Text:            text,
+		ShowAlert:       alert,
+	})
+}
+
+// handleX1Enter joins the duel lobby for the user who pressed "Entrar".
+// Callbacks already run in the chat queue, so the mutation is serialized with
+// every other action in that group.
+func (h *CallbackHandler) handleX1Enter(ctx context.Context, cq *telego.CallbackQuery, rawID string) {
+	if cq == nil || cq.Message == nil || cq.From.ID <= 0 {
+		h.answerX1(ctx, cq, "⚠️ Requisição inválida.", true)
+		return
+	}
+	id := uno.GameID(rawID)
+	chatID := game.ChatID(cq.Message.GetChat().ID)
+	view, err := h.service.PublicView(ctx, id)
+	if err != nil || view.ChatID != chatID || view.Kind != game.KindX1 {
+		h.answerX1(ctx, cq, "⚠️ Duelo não encontrado.", true)
+		return
+	}
+	if view.Phase != uno.Lobby {
+		h.answerX1(ctx, cq, "⚠️ O duelo já foi iniciado.", true)
+		return
+	}
+	if len(view.Players) >= 2 {
+		h.answerX1(ctx, cq, "⚠️ O duelo já tem 2 jogadores.", true)
+		return
+	}
+	actor := game.Actor{PlayerID: uno.PlayerID(cq.From.ID), ChatID: chatID}
+	// Button callbacks do not pass through the message/inline paths that feed
+	// the renderer's name cache, so populate it from the callback identity.
+	h.renderer.userCache.Put(actor.PlayerID, cq.From.FirstName, cq.From.Username)
+	games, err := h.service.FindPlayerGames(ctx, actor)
+	if err != nil || len(games) > 0 {
+		h.answerX1(ctx, cq, "⚠️ Você já tem uma partida em andamento. Encerre-a antes de entrar em um duelo.", true)
+		return
+	}
+	_ = h.service.ObservePlayer(ctx, actor, id, observedName(cq.From), cq.From.Username)
+	outcome, err := h.service.Apply(ctx, actor, id, uno.Action{Type: uno.JoinGame, PlayerID: actor.PlayerID, Revision: view.Revision})
+	if err != nil {
+		h.answerX1(ctx, cq, "⚠️ Não foi possível entrar no duelo.", true)
+		return
+	}
+	h.current.Set(actor.PlayerID, id)
+	if len(outcome.View.Players) >= 2 {
+		for _, p := range outcome.View.Players {
+			h.current.Set(p.ID, id)
+		}
+	}
+	h.refreshX1Challenge(ctx, cq, chatID, id, outcome.View)
+	h.answerX1(ctx, cq, "✅ Você entrou no duelo!", false)
+}
+
+// handleX1Play starts the duel. Any member of the group may press the button;
+// the engine still requires two registered players.
+func (h *CallbackHandler) handleX1Play(ctx context.Context, cq *telego.CallbackQuery, rawID string) {
+	if cq == nil || cq.Message == nil || cq.From.ID <= 0 {
+		h.answerX1(ctx, cq, "⚠️ Requisição inválida.", true)
+		return
+	}
+	id := uno.GameID(rawID)
+	chatID := game.ChatID(cq.Message.GetChat().ID)
+	view, err := h.service.PublicView(ctx, id)
+	if err != nil || view.ChatID != chatID || view.Kind != game.KindX1 || view.Phase != uno.Lobby {
+		h.answerX1(ctx, cq, "⚠️ Duelo não encontrado.", true)
+		return
+	}
+	if len(view.Players) < 2 {
+		h.answerX1(ctx, cq, "⚠️ São necessários 2 jogadores.", true)
+		return
+	}
+	outcome, err := startGame(ctx, h.service, h.bot, uno.PlayerID(cq.From.ID), chatID, id, view.Revision)
+	if err != nil {
+		h.answerX1(ctx, cq, "⚠️ Não foi possível iniciar o duelo.", true)
+		return
+	}
+	names := make([]string, 0, len(outcome.View.Players))
+	for _, p := range outcome.View.Players {
+		names = append(names, p.Name)
+		h.current.Set(p.ID, id)
+	}
+	editX1Message(ctx, h.bot, int64(chatID), cq.Message.GetMessageID(), renderX1Started(names))
+	h.x1Tracker.Delete(id)
+	sendStartFlow(ctx, h.bot, h.renderer, chatID, outcome.View)
+	h.answerX1(ctx, cq, "✅ Duelo iniciado!", false)
+}
+
+func (h *CallbackHandler) refreshX1Challenge(ctx context.Context, cq *telego.CallbackQuery, chatID game.ChatID, id uno.GameID, view game.PublicGameView) {
+	text, markup := renderX1Challenge(view)
+	_, _ = h.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
+		ChatID:      telego.ChatID{ID: int64(chatID)},
+		MessageID:   cq.Message.GetMessageID(),
+		Text:        text,
+		ParseMode:   telego.ModeHTML,
+		ReplyMarkup: markup,
+	})
 }

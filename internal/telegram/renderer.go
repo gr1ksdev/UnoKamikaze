@@ -448,7 +448,7 @@ func (r *Renderer) RenderHelp(botUsername string) string {
 	var sb strings.Builder
 	sb.WriteString("📖 <b>UnoKamikaze — Comandos</b>\n\n<blockquote>")
 	sb.WriteString("<b>/start</b> — Mostra a apresentação do bot no privado.\n")
-	orders := []commandID{cmdNew, cmdJoin, cmdClose, cmdOpen, cmdStart, cmdState, cmdRanking, cmdStats, cmdLeave, cmdSkip, cmdKick, cmdKill, cmdReset, cmdConfig, cmdHelp}
+	orders := []commandID{cmdNew, cmdJoin, cmdClose, cmdOpen, cmdStart, cmdState, cmdRanking, cmdStats, cmdLeave, cmdSkip, cmdKick, cmdKill, cmdReset, cmdConfig, cmdX1New, cmdX1Hist, cmdHelp}
 	for _, id := range orders {
 		sb.WriteString(fmt.Sprintf("<b>%s</b> — %s\n", commandName(id), commandDescriptions[id]))
 	}

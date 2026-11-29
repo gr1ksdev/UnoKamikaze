@@ -71,11 +71,21 @@ type Actor struct {
 	ChatAdmin bool
 }
 
+// GameKind distinguishes the normal group game from a head-to-head duel.
+// It never changes the engine rules: both use the same Caseiro deck and actions.
+type GameKind string
+
+const (
+	KindGroup GameKind = "group"
+	KindX1    GameKind = "x1"
+)
+
 type CreateRequest struct {
 	ChatName     string
 	Rules        uno.Rules
 	GroupConfig  groups.Snapshot
 	ReplaceLobby bool
+	Kind         GameKind
 }
 
 type Outcome struct {

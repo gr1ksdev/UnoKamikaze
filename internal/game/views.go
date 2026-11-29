@@ -36,6 +36,7 @@ type ConfirmedEvent struct {
 
 type PublicGameView struct {
 	Events          []ConfirmedEvent
+	Kind            GameKind
 	TurnStarted     time.Time
 	GroupConfig     groups.Snapshot
 	GameID          uno.GameID
@@ -107,7 +108,7 @@ func (v PublicGameView) summary() GameSummary {
 }
 
 func publicView(entry *managedGame, state uno.State) PublicGameView {
-	v := PublicGameView{Events: slices.Clone(entry.events), TurnStarted: entry.turnStarted, GroupConfig: entry.groupConfig,
+	v := PublicGameView{Events: slices.Clone(entry.events), Kind: entry.kind, TurnStarted: entry.turnStarted, GroupConfig: entry.groupConfig,
 		GameID: state.ID, ChatID: entry.chatID, ChatName: entry.chatName,
 		CreatorID: entry.creatorID, OwnerID: entry.ownerID, Locked: entry.locked, Revision: state.Revision,
 		Phase: state.Phase, Rules: state.Rules, CurrentTurn: state.CurrentPlayerID,

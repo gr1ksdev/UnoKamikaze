@@ -26,24 +26,28 @@ const (
 	cmdConfig  commandID = "settings"
 	cmdReset   commandID = "reset"
 	cmdHelp    commandID = "help"
+	cmdX1New   commandID = "x1new"
+	cmdX1Hist  commandID = "x1history"
 )
 
 var commandNames = map[string]commandID{
-	"new":      cmdNew,
-	"join":     cmdJoin,
-	"start":    cmdStart,
-	"leave":    cmdLeave,
-	"close":    cmdClose,
-	"open":     cmdOpen,
-	"kill":     cmdKill,
-	"skip":     cmdSkip,
-	"kick":     cmdKick,
-	"state":    cmdState,
-	"ranking":  cmdRanking,
-	"stats":    cmdStats,
-	"settings": cmdConfig,
-	"reset":    cmdReset,
-	"help":     cmdHelp,
+	"new":       cmdNew,
+	"join":      cmdJoin,
+	"start":     cmdStart,
+	"leave":     cmdLeave,
+	"close":     cmdClose,
+	"open":      cmdOpen,
+	"kill":      cmdKill,
+	"skip":      cmdSkip,
+	"kick":      cmdKick,
+	"state":     cmdState,
+	"ranking":   cmdRanking,
+	"stats":     cmdStats,
+	"settings":  cmdConfig,
+	"reset":     cmdReset,
+	"help":      cmdHelp,
+	"x1new":     cmdX1New,
+	"x1history": cmdX1Hist,
 }
 
 var commandSpelling = map[commandID]string{
@@ -62,6 +66,8 @@ var commandSpelling = map[commandID]string{
 	cmdConfig:  "/settings",
 	cmdReset:   "/reset",
 	cmdHelp:    "/help",
+	cmdX1New:   "/x1new",
+	cmdX1Hist:  "/x1history",
 }
 
 // Menu descriptions are Portuguese: only the command names are English.
@@ -81,12 +87,14 @@ var commandDescriptions = map[commandID]string{
 	cmdConfig:  "Configurar o ranking do grupo",
 	cmdReset:   "Limpa partidas perdidas ou inacabadas",
 	cmdHelp:    "Ver comandos e instruções",
+	cmdX1New:   "Criar um duelo 1x1 no grupo",
+	cmdX1Hist:  "Ver seu histórico de duelos",
 }
 
 var groupMenuOrder = []commandID{
 	cmdNew, cmdJoin, cmdStart, cmdLeave, cmdClose, cmdOpen,
 	cmdKill, cmdSkip, cmdKick, cmdState, cmdRanking, cmdStats,
-	cmdConfig, cmdReset, cmdHelp,
+	cmdConfig, cmdReset, cmdX1New, cmdX1Hist, cmdHelp,
 }
 
 func resolveCommand(raw string) (commandID, bool) {
@@ -126,5 +134,7 @@ func privateCommandList() []telego.BotCommand {
 		{Command: "help", Description: "Ver comandos e instruções"},
 		{Command: "ranking", Description: "Ver seus rankings mensais"},
 		{Command: "stats", Description: "Ver suas estatísticas"},
+		{Command: "x1new", Description: "Abrir duelo 1x1 (no grupo)"},
+		{Command: "x1history", Description: "Ver seu histórico de duelos"},
 	}
 }

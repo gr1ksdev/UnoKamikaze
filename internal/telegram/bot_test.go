@@ -41,6 +41,26 @@ func TestBot_StartupChecks(t *testing.T) {
 	}
 }
 
+func TestBot_RemovesLanguageCommandShadow(t *testing.T) {
+	svc, _ := game.NewService()
+	api := newMockBotAPI()
+	api.MyCommandsByLanguage = map[string][]telego.BotCommand{
+		"pt": {{Command: "new", Description: "Velho comando"}},
+	}
+	bot := newTestBot(api, svc, nil, nil, time.Minute, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- bot.Run(ctx) }()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(api.DeletedCommandLanguages, "pt") {
+		t.Fatalf("language shadow not removed: %+v", api.DeletedCommandLanguages)
+	}
+}
+
 func TestBot_RunAndShutdown(t *testing.T) {
 	svc, _ := game.NewService()
 	mockAPI := newMockBotAPI()
@@ -62,8 +82,8 @@ func TestBot_RunAndShutdown(t *testing.T) {
 		t.Fatalf("expected default, private and group command registrations, got %d", len(registrations))
 	}
 	wantByScope := map[string][]string{
-		telego.ScopeTypeDefault:         {"start"},
-		telego.ScopeTypeAllPrivateChats: {"start", "help", "ranking", "stats"},
+		telego.ScopeTypeDefault:         groupCommandNames(),
+		telego.ScopeTypeAllPrivateChats: {"start", "help", "ranking", "stats", "x1new", "x1history"},
 		telego.ScopeTypeAllGroupChats:   groupCommandNames(),
 	}
 

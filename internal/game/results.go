@@ -70,7 +70,15 @@ func finalResult(entry *managedGame, state uno.State) *ranking.Result {
 	if state.Phase != uno.Finished || state.FinishReason == uno.FinishedByCancellation || entry.startedAt.IsZero() {
 		return nil
 	}
-	r := ranking.Result{RoomType: ranking.RoomGroup, Origin: "inline", GameID: string(state.ID), ChatID: int64(entry.chatID), GameMode: ranking.GameModeHouse, RankingSystem: entry.groupConfig.RankingSystem, ConfigRevision: entry.groupConfig.ConfigRevision, StartedAt: entry.startedAt, FinishedAt: time.Now().UTC(), FinalRevision: state.Revision, FinishReason: string(state.FinishReason)}
+	// A duel interrupted by departure has no winner and is not recorded.
+	if entry.kind == KindX1 && state.FinishReason != uno.FinishedNormally {
+		return nil
+	}
+	roomType, origin := ranking.RoomGroup, "inline"
+	if entry.kind == KindX1 {
+		roomType, origin = ranking.RoomDuel, "x1"
+	}
+	r := ranking.Result{RoomType: roomType, Origin: origin, GameID: string(state.ID), ChatID: int64(entry.chatID), GameMode: ranking.GameModeHouse, RankingSystem: entry.groupConfig.RankingSystem, ConfigRevision: entry.groupConfig.ConfigRevision, StartedAt: entry.startedAt, FinishedAt: time.Now().UTC(), FinalRevision: state.Revision, FinishReason: string(state.FinishReason)}
 	for _, player := range state.Players {
 		h := entry.participants[player.ID]
 		name := h.DisplayName

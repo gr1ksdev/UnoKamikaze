@@ -68,6 +68,20 @@ func (b *Bot) NotifyCommitted(ctx context.Context, result ranking.Result) {
 func (b *Bot) Username() string { value, _ := b.usernamePublic.Load().(string); return value }
 
 func (b *Bot) notifyPoints(ctx context.Context, result ranking.Result) {
+	if result.RoomType == ranking.RoomDuel {
+		if b.x1Repo == nil || len(result.Players) < 2 {
+			return
+		}
+		pair, err := b.x1Repo.GetPair(ctx, result.Players[0].UserID, result.Players[1].UserID)
+		if err != nil {
+			b.logger.Warn("failed to read duel standings", "game_id", result.GameID, "error", err)
+			return
+		}
+		if err := sendX1Rich(ctx, b.api, result.ChatID, renderX1EndRich(pair), renderX1End(pair), nil); err != nil {
+			b.logger.Warn("failed to send duel result", "game_id", result.GameID, "error", err)
+		}
+		return
+	}
 	sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	_, err := b.api.SendMessage(sendCtx, &telego.SendMessageParams{ChatID: telego.ChatID{ID: result.ChatID}, Text: renderPoints(result), ParseMode: "HTML"})
 	cancel()

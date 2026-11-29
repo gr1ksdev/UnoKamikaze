@@ -67,7 +67,7 @@ func (s *Store) RecordCompletedGame(ctx context.Context, result ranking.Result) 
 	}
 	// ON CONFLICT also covers accidental reuse of a GameID in different chats.
 	var chat any
-	if r.RoomType == ranking.RoomGroup {
+	if r.RoomType == ranking.RoomGroup || r.RoomType == ranking.RoomDuel {
 		chat = r.ChatID
 	}
 	tag, err := tx.Exec(ctx, `INSERT INTO completed_games(game_id,chat_id,game_mode,ranking_system,config_revision,started_at,finished_at,final_revision,finish_reason,payload_hash,participant_count,scoring_status,policy_version,scored_at,origin,room_type)
@@ -77,6 +77,12 @@ func (s *Store) RecordCompletedGame(ctx context.Context, result ranking.Result) 
 	}
 	if tag.RowsAffected() == 0 {
 		return ranking.Commit{}, ranking.ErrConflict
+	}
+	duel := r.RoomType == ranking.RoomDuel
+	if duel {
+		if err := recordX1Duel(ctx, tx, r); err != nil {
+			return ranking.Commit{}, err
+		}
 	}
 	slices.SortFunc(r.Players, func(a, b ranking.Player) int {
 		if a.UserID < b.UserID {
@@ -107,7 +113,7 @@ func (s *Store) RecordCompletedGame(ctx context.Context, result ranking.Result) 
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, r.GameID, p.UserID, p.DisplayName, username, p.FinalStatus, position, p.WentOut, score, p.JoinedAfterStart, p.LeaveCount, p.ReentryCount); err != nil {
 			return ranking.Commit{}, operationError(ctx, "insert result player")
 		}
-		if !scored || !p.Eligible() {
+		if !scored || !p.Eligible() || duel {
 			continue
 		}
 		wins := 0
@@ -157,8 +163,51 @@ func (s *Store) RecordCompletedGame(ctx context.Context, result ranking.Result) 
 	return ranking.Commit{Scored: scored}, nil
 }
 
+func recordX1Duel(ctx context.Context, tx pgx.Tx, r ranking.Result) error {
+	if r.FinishReason != "completed" || len(r.Players) != 2 {
+		return nil
+	}
+	var winner, loser ranking.Player
+	for _, p := range r.Players {
+		if !p.Eligible() {
+			return nil
+		}
+		switch p.Position {
+		case 1:
+			winner = p
+		case 2:
+			loser = p
+		}
+	}
+	if winner.UserID == 0 || loser.UserID == 0 {
+		return nil
+	}
+	userA, userB := winner.UserID, loser.UserID
+	nameA, nameB := winner.DisplayName, loser.DisplayName
+	winsA, winsB := int64(1), int64(0)
+	if userA > userB {
+		userA, userB = userB, userA
+		nameA, nameB = nameB, nameA
+		winsA, winsB = winsB, winsA
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO x1_matches(game_id,chat_id,user_a,user_b,winner_id,finished_at) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(game_id) DO NOTHING`, r.GameID, r.ChatID, userA, userB, winner.UserID, r.FinishedAt); err != nil {
+		return operationError(ctx, "record x1 match")
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO x1_duel_stats(user_a,user_b,name_a,name_b,wins_a,wins_b,last_finished_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7)
+ ON CONFLICT(user_a,user_b) DO UPDATE SET
+  name_a=EXCLUDED.name_a, name_b=EXCLUDED.name_b,
+  wins_a=x1_duel_stats.wins_a+EXCLUDED.wins_a, wins_b=x1_duel_stats.wins_b+EXCLUDED.wins_b,
+  last_finished_at=GREATEST(x1_duel_stats.last_finished_at,EXCLUDED.last_finished_at), updated_at=now()`,
+		userA, userB, nameA, nameB, winsA, winsB, r.FinishedAt)
+	if err != nil {
+		return operationError(ctx, "update x1 duel stats")
+	}
+	return nil
+}
+
 func resultOrigin(origin string) string {
-	if origin == "webapp" {
+	if origin == "webapp" || origin == "x1" {
 		return origin
 	}
 	return "inline"

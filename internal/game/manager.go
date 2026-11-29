@@ -37,6 +37,7 @@ type indexRecord struct {
 type managedGame struct {
 	events       []ConfirmedEvent
 	mu           sync.Mutex
+	kind         GameKind
 	startedAt    time.Time
 	participants map[uno.PlayerID]participantHistory
 	engine       *uno.Game // unique runtime owner; nil once closed
@@ -92,7 +93,11 @@ func (m *manager) create(ctx context.Context, actor Actor, req CreateRequest) (O
 	if err != nil {
 		return Outcome{}, err
 	}
-	entry := &managedGame{groupConfig: req.GroupConfig, engine: engine, chatID: actor.ChatID, chatName: req.ChatName, creatorID: actor.PlayerID, ownerID: actor.PlayerID, turnStarted: time.Now()}
+	kind := req.Kind
+	if kind == "" {
+		kind = KindGroup
+	}
+	entry := &managedGame{groupConfig: req.GroupConfig, engine: engine, kind: kind, chatID: actor.ChatID, chatName: req.ChatName, creatorID: actor.PlayerID, ownerID: actor.PlayerID, turnStarted: time.Now()}
 	view := publicView(entry, engine.Snapshot())
 	// Entry is still private to this call. Creation publishes only an empty lobby.
 	if !req.ReplaceLobby {
