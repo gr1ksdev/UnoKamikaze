@@ -194,9 +194,9 @@ func TestSwapInlineFlowExchangesHandsAndRejectsOldSelection(t *testing.T) {
 	if len(colorResults) != 5 {
 		t.Fatalf("expected hand preview and four colours, got %d results", len(colorResults))
 	}
-	preview, ok := colorResults[0].(*telego.InlineQueryResultArticle)
+	preview, ok := colorResults[len(colorResults)-1].(*telego.InlineQueryResultArticle)
 	if !ok || preview.Title != "Cartas (toque para estado do jogo):" {
-		t.Fatalf("missing hand summary: %+v", colorResults[0])
+		t.Fatalf("missing hand summary at the end: %+v", colorResults[len(colorResults)-1])
 	}
 	chooserView, err := svc.PlayerView(t.Context(), game.Actor{PlayerID: actor}, view.GameID)
 	if err != nil {

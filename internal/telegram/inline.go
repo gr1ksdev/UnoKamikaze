@@ -251,27 +251,8 @@ func (h *InlineHandler) buildPlayerHandResults(
 	}
 	if view.Public.Phase == uno.ChoosingColor {
 		if view.Public.ColorChooserID == actorID {
-			// The chooser always sees their own hand. A pending swap does not
-			// expose the target's cards: the colour is picked blind and the
-			// target gets the chance to counter with its Skip card.
-			if len(sortedHand) > 0 {
-				var descs []string
-				for _, cv := range sortedHand {
-					descs = append(descs, CardRepr(cv.Card))
-				}
-				results = append(results, &telego.InlineQueryResultArticle{
-					Type:        "article",
-					ID:          fmt.Sprintf("hand_%s_%d", gameID, view.Public.Revision),
-					Title:       "Cartas (toque para estado do jogo):",
-					Description: strings.Join(descs, ", "),
-					InputMessageContent: &telego.InputTextMessageContent{
-						MessageText: h.renderer.RenderPublicState(view.Public),
-						ParseMode:   "HTML",
-					},
-				})
-			}
-
-			// 4 color articles
+			// 4 color articles come first; the chooser's hand goes last so the
+			// colour options stay at the top of the inline list.
 			colors := []struct {
 				color uno.Color
 				name  string
@@ -296,6 +277,25 @@ func (h *InlineHandler) buildPlayerHandResults(
 					Description: c.name,
 					InputMessageContent: &telego.InputTextMessageContent{
 						MessageText: c.name,
+					},
+				})
+			}
+
+			// The chooser always sees their own hand, but last, after the four
+			// colour options. A pending swap still hides the target's cards.
+			if len(sortedHand) > 0 {
+				var descs []string
+				for _, cv := range sortedHand {
+					descs = append(descs, CardRepr(cv.Card))
+				}
+				results = append(results, &telego.InlineQueryResultArticle{
+					Type:        "article",
+					ID:          fmt.Sprintf("hand_%s_%d", gameID, view.Public.Revision),
+					Title:       "Cartas (toque para estado do jogo):",
+					Description: strings.Join(descs, ", "),
+					InputMessageContent: &telego.InputTextMessageContent{
+						MessageText: h.renderer.RenderPublicState(view.Public),
+						ParseMode:   "HTML",
 					},
 				})
 			}
