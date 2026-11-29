@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/gr1ksdev/UnoKamikaze/internal/x1"
 	"github.com/mymmrac/telego"
+	"github.com/mymmrac/telego/telegoutil"
 )
 
 var (
@@ -37,6 +39,7 @@ const (
 	webhookRegistrationAttempts = 3
 	webhookRetryBaseDelay       = time.Second
 	webhookHealthCheckInterval  = 5 * time.Minute
+	commandScopeCleanupTimeout  = 3 * time.Second
 )
 
 type Bot struct {
@@ -56,6 +59,7 @@ type Bot struct {
 	current          *currentGameTracker
 	x1Tracker        *x1Tracker
 	x1Repo           x1.Repository
+	clearedScopes    sync.Map // game.ChatID -> struct{}, per-chat menu overrides already removed
 	logger           *slog.Logger
 	usernamePublic   atomic.Value
 	username         string
@@ -234,6 +238,29 @@ func (b *Bot) verifyCommands(ctx context.Context, scope telego.BotCommandScope) 
 			b.logger.Warn("failed to remove language-specific commands", "scope", scope.ScopeType(), "language", language, "error", err.Error())
 		}
 	}
+}
+
+// clearChatCommandScope removes a per-chat command menu left behind by older
+// builds (when a group could switch the command language). Such an override
+// takes precedence over the global group list, so a stale one hides new
+// commands like /x1new even after restarting with the current binary. It runs
+// once per chat; a failed attempt is retried on the next update.
+func (b *Bot) clearChatCommandScope(ctx context.Context, chatID game.ChatID) {
+	if chatID == 0 {
+		return
+	}
+	if _, seen := b.clearedScopes.LoadOrStore(chatID, struct{}{}); seen {
+		return
+	}
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandScopeCleanupTimeout)
+	defer cancel()
+	scope := telegoutil.ScopeChat(telego.ChatID{ID: int64(chatID)})
+	if err := b.api.DeleteMyCommands(cleanupCtx, &telego.DeleteMyCommandsParams{Scope: scope}); err != nil {
+		b.clearedScopes.Delete(chatID)
+		b.logger.Warn("failed to clear stale per-chat command menu", "chat_id", chatID, "error", err.Error())
+		return
+	}
+	b.logger.DebugContext(ctx, "cleared stale per-chat command menu", "chat_id", chatID)
 }
 
 // longPollingParams must include a positive Timeout. telego only applies its
@@ -531,6 +558,14 @@ func (b *Bot) submitUpdate(ctx context.Context, update telego.Update) bool {
 	return accepted
 }
 func (b *Bot) processUpdate(ctx context.Context, update telego.Update) bool {
+	switch {
+	case update.Message != nil:
+		b.clearChatCommandScope(ctx, game.ChatID(update.Message.Chat.ID))
+	case update.CallbackQuery != nil && update.CallbackQuery.Message != nil:
+		b.clearChatCommandScope(ctx, game.ChatID(update.CallbackQuery.Message.GetChat().ID))
+	case update.MyChatMember != nil:
+		b.clearChatCommandScope(ctx, game.ChatID(update.MyChatMember.Chat.ID))
+	}
 	if update.Message != nil {
 		command, _, isCommand := parseMessageCommand(update.Message, b.username)
 		if isCommand && command == "reset" {
