@@ -115,7 +115,7 @@ func TestBot_RunAndShutdown(t *testing.T) {
 		Message: &telego.Message{
 			Chat: telego.Chat{ID: -10055, Type: "supergroup", Title: "UNO Group"},
 			From: &telego.User{ID: 1, FirstName: "Alice"},
-			Text: "/new@unokamikaze",
+			Text: "/newgame@unokamikaze",
 		},
 	}
 
@@ -123,7 +123,7 @@ func TestBot_RunAndShutdown(t *testing.T) {
 
 	lastMsg := mockAPI.LastSentMessage()
 	if lastMsg == "" {
-		t.Errorf("expected bot to process /new update from channel")
+		t.Errorf("expected bot to process /newgame update from channel")
 	}
 
 	// Cancel context to initiate graceful shutdown
@@ -194,7 +194,7 @@ func TestBot_ResetUsesRecoveryLaneAndAllowsNewGame(t *testing.T) {
 
 	create := telego.Update{UpdateID: 901, Message: &telego.Message{
 		Chat: telego.Chat{ID: int64(chatID), Type: "supergroup", Title: "Recovery"},
-		From: &telego.User{ID: ownerID}, Text: "/new@unokamikaze",
+		From: &telego.User{ID: ownerID}, Text: "/newgame@unokamikaze",
 	}}
 	if !bot.submitUpdate(t.Context(), create) {
 		t.Fatal("new command was not admitted after reset")

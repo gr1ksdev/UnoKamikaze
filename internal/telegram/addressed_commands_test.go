@@ -10,7 +10,7 @@ import (
 
 func TestGroupCommandsRequireOwnUsername(t *testing.T) {
 	for _, chatType := range []string{"group", "supergroup"} {
-		for _, command := range []string{"/new", "/help", "/join", "/reset", "/new@otherbot", "/reset@otherbot"} {
+		for _, command := range []string{"/newgame", "/help", "/join", "/reset", "/newgame@otherbot", "/reset@otherbot"} {
 			api := newMockBotAPI()
 			svc, _ := game.NewService()
 			h := NewCommandHandler(api, svc, NewRenderer(nil), nil, "unokamikaze", nil)

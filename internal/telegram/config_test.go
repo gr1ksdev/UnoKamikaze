@@ -157,17 +157,17 @@ func newTestHarness() *testHarness {
 	}
 }
 
-// 1 & 20: Grupo sem config explícita -> Caseiro + Updated. Setup nunca bloqueia /new.
+// 1 & 20: Grupo sem config explícita -> Caseiro + Updated. Setup nunca bloqueia /newgame.
 func TestConfig_DefaultsAndNeverBlocked(t *testing.T) {
 	h := newTestHarness()
 	ctx := t.Context()
 	chatID := int64(-1001)
 
-	// User runs /new without ever opening /settings
+	// User runs /newgame without ever opening /settings
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
 		From: &telego.User{ID: 10, FirstName: "Player1"},
-		Text: "/new@unokamikaze",
+		Text: "/newgame@unokamikaze",
 	})
 
 	summary, err := h.svc.FindChatGame(ctx, game.ChatID(chatID))
@@ -186,13 +186,13 @@ func TestConfig_DefaultsAndNeverBlocked(t *testing.T) {
 	}
 }
 
-// 3 & 4: O modo é único. Argumentos de /new são ignorados e o GroupConfig permanece intacto.
+// 3 & 4: O modo é único. Argumentos de /newgame são ignorados e o GroupConfig permanece intacto.
 func TestConfig_NovoArgumentsAreIgnored(t *testing.T) {
 	h := newTestHarness()
 	ctx := t.Context()
 	chatID := int64(-1003)
 
-	for _, text := range []string{"/new@unokamikaze", "/new@unokamikaze classico", "/new@unokamikaze caseiro"} {
+	for _, text := range []string{"/newgame@unokamikaze", "/newgame@unokamikaze classico", "/newgame@unokamikaze caseiro"} {
 		h.cmdHandler.HandleMessage(ctx, &telego.Message{
 			Chat: telego.Chat{ID: chatID, Type: "supergroup"},
 			From: &telego.User{ID: 10, FirstName: "Player1"},
@@ -229,7 +229,7 @@ func TestConfig_ActiveGamePreservesSnapshotOnConfigChange(t *testing.T) {
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
 		From: &telego.User{ID: 10, FirstName: "Admin"},
-		Text: "/new@unokamikaze",
+		Text: "/newgame@unokamikaze",
 	})
 	summary, _ := h.svc.FindChatGame(ctx, game.ChatID(chatID))
 
@@ -503,7 +503,7 @@ func TestConfig_RankingChangeKeepsHouseMode(t *testing.T) {
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
 		From: &telego.User{ID: adminID, FirstName: "Creator"},
-		Text: "/new@unokamikaze",
+		Text: "/newgame@unokamikaze",
 	})
 	summary, err := h.svc.FindChatGame(ctx, game.ChatID(chatID))
 	if err != nil {
@@ -648,11 +648,11 @@ func TestConfig_PersistedSurvivesRestart(t *testing.T) {
 	newBot := newTestBot(api, newSvc, NewTokenStore(100, 10, time.Now, nil), NewRenderer(nil), time.Minute, nil)
 	newBot.SetGroupConfigs(groupRepo)
 
-	// New bot checks /new
+	// New bot checks /newgame
 	newBot.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
 		From: &telego.User{ID: 10, FirstName: "Player"},
-		Text: "/new@unokamikaze",
+		Text: "/newgame@unokamikaze",
 	})
 
 	summary, err := newSvc.FindChatGame(ctx, game.ChatID(chatID))

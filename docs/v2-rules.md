@@ -3,7 +3,7 @@
 ## V3 — modo Caseiro único (2026-11-16)
 
 O Caseiro é o único modo do produto. O grupo não guarda mais um modo padrão e
-`/new` ignora seus argumentos. A engine continua expondo `ClassicRules()` e
+`/newgame` ignora seus argumentos. A engine continua expondo `ClassicRules()` e
 `BotRules()` para os testes; apenas a superfície de produto colapsa.
 
 `CaseiroRules()` continua sendo `BotRules()` com três ajustes:

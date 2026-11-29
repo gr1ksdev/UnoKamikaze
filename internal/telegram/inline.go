@@ -72,9 +72,9 @@ func (h *InlineHandler) HandleInlineQuery(ctx context.Context, query *telego.Inl
 			Type:        "article",
 			ID:          "no_game",
 			Title:       "Você não está participando de nenhuma partida",
-			Description: "Use /new para criar ou /join em um grupo para jogar.",
+			Description: "Use /newgame para criar ou /join em um grupo para jogar.",
 			InputMessageContent: &telego.InputTextMessageContent{
-				MessageText: "Você não está participando de nenhuma partida de UNO no momento. Use /new para criar ou /join em um grupo para jogar!",
+				MessageText: "Você não está participando de nenhuma partida de UNO no momento. Use /newgame para criar ou /join em um grupo para jogar!",
 			},
 		})
 	} else {

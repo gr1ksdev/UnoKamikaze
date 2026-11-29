@@ -145,7 +145,7 @@ privadas, tópicos de fórum e remetentes anônimos são recusados explicitament
 Após a autorização, o dispatcher cancela o contexto da geração anterior daquele
 chat e incrementa sua geração. Tarefas antigas que ainda estejam nas filas são
 descartadas antes da execução. Uma fila dedicada e limpa passa a atender o grupo,
-permitindo `/new` imediatamente mesmo se o shard antigo continuar ocupado. O
+permitindo `/newgame` imediatamente mesmo se o shard antigo continuar ocupado. O
 serviço remove a partida ativa, os índices de participantes e todo histórico do
 chat; o TokenStore invalida os tokens de cada partida removida. Outros chats não
 são interrompidos.
@@ -321,7 +321,7 @@ O UnoKamikaze V2 é executado via `./cmd/bot` e consome diretamente a camada de 
   - `/start` envia boas-vindas, uma descrição curta e um botão para adicionar o
     bot a grupos usando `https://t.me/<username>?startgroup=true`.
   - O username vem de `GetMe`; não há nome de bot fixo no texto nem no link.
-  - O payload de grupo `/start@bot true` confirma a adição e orienta `/new` e
+  - O payload de grupo `/start@bot true` confirma a adição e orienta `/newgame` e
     `/help`, sem tentar iniciar uma partida inexistente. `/start` sem payload
     inicia a partida nos grupos.
   - `/help` lista os comandos em blockquote com nomes ingleses e textos em
@@ -411,7 +411,7 @@ Quando `cache_time` é 0, o encoder padrão omite o campo, fazendo o Telegram ad
    Verificar no log: `connected to telegram bot`, `started long polling updates`.
 
 2. **Lobby e Inscrição (Grupo A)**:
-   - Jogador 1 (Owner) digita: `/new`
+   - Jogador 1 (Owner) digita: `/newgame`
      - Verificar: O bot responde com a mensagem de lobby, indicando Jogador 1 como responsável e 0 jogadores inscritos.
    - Jogador 2 digita: `/join`
      - Verificar: O bot atualiza o lobby com 1/10 jogadores inscritos.
@@ -447,7 +447,7 @@ Quando `cache_time` é 0, o encoder padrão omite o campo, fazendo o Telegram ad
      - Verificar: O bot recusa a jogada informando "Seleção antiga: a partida mudou. Abra Suas cartas novamente.", sem alterar o estado do jogo.
 
 6. **Multi-grupo**:
-   - No Grupo B, criar outra partida com `/new`.
+   - No Grupo B, criar outra partida com `/newgame`.
    - Um participante do Grupo A que também está no Grupo B digita apenas `@usernamebot` (sem `g_<id>`):
      - Verificar: O bot lista os dois grupos disponíveis para o jogador escolher qual mão abrir.
 
@@ -484,6 +484,6 @@ Mantenha uma única instância e nenhum processo local/remoto usando o mesmo tok
 
 ## Endereçamento de comandos em grupos
 
-Comandos em grupos e supergrupos exigem `@username` do bot, com comparação sem distinção de maiúsculas/minúsculas. Os nomes são **sempre ingleses** em todos os grupos (`/join@SeuBot`, `/new@SeuBot`…); as grafias portuguesas antigas são ignoradas. `/reset` também exige destinatário antes de entrar na recovery lane. Comandos sem sufixo ou dirigidos a outro bot são ignorados; callbacks e consultas inline mantêm seu fluxo. No privado, comandos sem sufixo continuam aceitos, também em inglês. As descrições do menu e todas as mensagens permanecem em português.
+Comandos em grupos e supergrupos exigem `@username` do bot, com comparação sem distinção de maiúsculas/minúsculas. Os nomes são **sempre ingleses** em todos os grupos (`/join@SeuBot`, `/newgame@SeuBot`…); as grafias portuguesas antigas são ignoradas. `/reset` também exige destinatário antes de entrar na recovery lane. Comandos sem sufixo ou dirigidos a outro bot são ignorados; callbacks e consultas inline mantêm seu fluxo. No privado, comandos sem sufixo continuam aceitos, também em inglês. As descrições do menu e todas as mensagens permanecem em português.
 
 Novas configurações de grupo passaram a usar ranking Colocação (valor interno `updated`). A migration 0008 alterou somente o DEFAULT SQL, sem converter grupos existentes nem alterar pontos.

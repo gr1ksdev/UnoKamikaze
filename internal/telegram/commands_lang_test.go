@@ -14,7 +14,7 @@ func TestResolveCommandOnlyAcceptsEnglish(t *testing.T) {
 		accepted string
 		want     commandID
 	}{
-		{"new", cmdNew},
+		{"newgame", cmdNew},
 		{"join", cmdJoin},
 		{"settings", cmdConfig},
 		{"help", cmdHelp},
@@ -32,7 +32,7 @@ func TestResolveCommandOnlyAcceptsEnglish(t *testing.T) {
 
 func TestCommandListIsEnglishWithPortugueseDescriptions(t *testing.T) {
 	names := groupCommandNames()
-	for _, want := range []string{"new", "join", "start", "help", "settings", "x1new", "x1history"} {
+	for _, want := range []string{"newgame", "join", "start", "help", "settings", "x1new", "x1history"} {
 		if !contains(names, want) {
 			t.Fatalf("menu missing /%s", want)
 		}
@@ -54,7 +54,7 @@ func TestGroupAcceptsOnlyEnglishCommands(t *testing.T) {
 	svc, _ := game.NewService()
 	h := NewCommandHandler(api, svc, NewRenderer(NewUserCache(100)), NewTokenStore(100, 10, time.Now, nil), "unokamikaze", nil)
 	chat := telego.Chat{ID: -55, Type: "supergroup"}
-	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 1, FirstName: "Owner"}, Text: "/new@unokamikaze"})
+	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 1, FirstName: "Owner"}, Text: "/newgame@unokamikaze"})
 	summary, err := svc.FindChatGame(t.Context(), -55)
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func TestGroupAcceptsOnlyEnglishCommands(t *testing.T) {
 
 func TestHelpUsesEnglishCommandsAndPortugueseText(t *testing.T) {
 	help := NewRenderer(nil).RenderHelp("ExampleBot")
-	for _, want := range []string{"/help", "/new", "/settings", "Comandos", "Em grupos"} {
+	for _, want := range []string{"/help", "/newgame", "/settings", "Comandos", "Em grupos"} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("help missing %s", want)
 		}

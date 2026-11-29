@@ -26,7 +26,7 @@ func administrationFixtureWithPolicy(t *testing.T, policy game.TurnPolicy) (*Com
 	h := NewCommandHandler(api, svc, NewRenderer(NewUserCache(100)), NewTokenStore(100, 10, time.Now, nil), "unokamikaze", nil)
 
 	chat := telego.Chat{ID: -700, Type: "supergroup", Title: "Sala Admin"}
-	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 1, FirstName: "Owner"}, Text: "/new@unokamikaze"})
+	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 1, FirstName: "Owner"}, Text: "/newgame@unokamikaze"})
 	for _, id := range []int64{1, 2, 3} {
 		h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: id, FirstName: "Jogador"}, Text: "/join@unokamikaze"})
 	}
@@ -203,7 +203,7 @@ func TestLobbyButtonStartsTheGame(t *testing.T) {
 	h := b.cmdHandler
 	chat := telego.Chat{ID: -77, Type: "supergroup", Title: "Lobby Button"}
 
-	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 1, FirstName: "Owner"}, Text: "/new@unokamikaze"})
+	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 1, FirstName: "Owner"}, Text: "/newgame@unokamikaze"})
 	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 1, FirstName: "Owner"}, Text: "/join@unokamikaze"})
 	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 2, FirstName: "Other"}, Text: "/join@unokamikaze"})
 

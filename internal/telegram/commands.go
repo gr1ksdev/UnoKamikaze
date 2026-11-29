@@ -447,10 +447,10 @@ func (h *CommandHandler) HandleReset(ctx context.Context, msg *telego.Message, r
 		"removed_history", result.RemovedHistory,
 	)
 	if len(result.GameIDs) == 0 {
-		h.reply(ctx, msg.Chat.ID, "♻️ <b>A fila deste grupo foi renovada.</b> Não havia partida ou histórico para remover. Use /new para iniciar.", nil)
+		h.reply(ctx, msg.Chat.ID, "♻️ <b>A fila deste grupo foi renovada.</b> Não havia partida ou histórico para remover. Use /newgame para iniciar.", nil)
 		return
 	}
-	h.reply(ctx, msg.Chat.ID, "♻️ <b>Estado deste grupo resetado.</b> Tarefas e botões antigos foram invalidados. Use /new para iniciar uma nova partida.", nil)
+	h.reply(ctx, msg.Chat.ID, "♻️ <b>Estado deste grupo resetado.</b> Tarefas e botões antigos foram invalidados. Use /newgame para iniciar uma nova partida.", nil)
 }
 
 func (h *CommandHandler) handleNovoObserved(ctx context.Context, actorID uno.PlayerID, chatID game.ChatID, chatTitle string, user *telego.User) {
@@ -497,7 +497,7 @@ func (h *CommandHandler) handleEntrar(ctx context.Context, actorID uno.PlayerID,
 	summary, err := h.service.FindChatGame(ctx, chatID)
 	if err != nil {
 		if errors.Is(err, game.ErrNoActiveGame) || errors.Is(err, game.ErrGameNotFound) {
-			h.reply(ctx, int64(chatID), "⚠️ Nenhuma partida aberta neste grupo. Use /new para criar uma.", nil)
+			h.reply(ctx, int64(chatID), "⚠️ Nenhuma partida aberta neste grupo. Use /newgame para criar uma.", nil)
 			return
 		}
 		h.reply(ctx, int64(chatID), "❌ Erro ao buscar partida.", nil)
@@ -599,7 +599,7 @@ func (h *CommandHandler) handleIniciar(ctx context.Context, actorID uno.PlayerID
 	summary, err := h.service.FindChatGame(ctx, chatID)
 	if err != nil {
 		if errors.Is(err, game.ErrNoActiveGame) || errors.Is(err, game.ErrGameNotFound) {
-			h.reply(ctx, int64(chatID), "⚠️ Nenhuma partida aberta neste grupo. Use /new para criar uma.", nil)
+			h.reply(ctx, int64(chatID), "⚠️ Nenhuma partida aberta neste grupo. Use /newgame para criar uma.", nil)
 			return
 		}
 		h.reply(ctx, int64(chatID), "❌ Erro ao buscar partida.", nil)
@@ -738,7 +738,7 @@ func (h *CommandHandler) handleEstado(ctx context.Context, chatID game.ChatID) {
 	summary, err := h.service.FindChatGame(ctx, chatID)
 	if err != nil {
 		if errors.Is(err, game.ErrNoActiveGame) || errors.Is(err, game.ErrGameNotFound) {
-			h.reply(ctx, int64(chatID), "⚠️ Nenhuma partida ativa ou recente encontrada neste grupo. Use /new para criar uma.", nil)
+			h.reply(ctx, int64(chatID), "⚠️ Nenhuma partida ativa ou recente encontrada neste grupo. Use /newgame para criar uma.", nil)
 			return
 		}
 		h.reply(ctx, int64(chatID), "❌ Erro ao buscar partida.", nil)

@@ -11,7 +11,7 @@ import (
 type commandID string
 
 const (
-	cmdNew     commandID = "new"
+	cmdNew     commandID = "newgame"
 	cmdJoin    commandID = "join"
 	cmdStart   commandID = "start"
 	cmdLeave   commandID = "leave"
@@ -31,7 +31,7 @@ const (
 )
 
 var commandNames = map[string]commandID{
-	"new":       cmdNew,
+	"newgame":   cmdNew,
 	"join":      cmdJoin,
 	"start":     cmdStart,
 	"leave":     cmdLeave,
@@ -51,7 +51,7 @@ var commandNames = map[string]commandID{
 }
 
 var commandSpelling = map[commandID]string{
-	cmdNew:     "/new",
+	cmdNew:     "/newgame",
 	cmdJoin:    "/join",
 	cmdStart:   "/start",
 	cmdLeave:   "/leave",

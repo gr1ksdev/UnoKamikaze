@@ -599,5 +599,5 @@ func (r *Renderer) RenderGroupWelcome(config groups.Config) string {
 	}
 	return fmt.Sprintf("👋 <b>Olá! Obrigado por adicionar o UnoKamikaze ao grupo!</b>\n\n"+
 		"O bot já está pronto para jogar. As partidas usam o modo <b>Caseiro</b> e o ranking <b>%s</b>.\n\n"+
-		"Use /new para iniciar uma partida ou clique no botão abaixo para personalizar as opções do grupo.", rankLabel)
+		"Use /newgame para iniciar uma partida ou clique no botão abaixo para personalizar as opções do grupo.", rankLabel)
 }

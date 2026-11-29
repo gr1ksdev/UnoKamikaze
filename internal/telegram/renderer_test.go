@@ -79,7 +79,7 @@ func TestRenderer_WelcomeAndHelp(t *testing.T) {
 	if strings.Count(help, "<blockquote>") != 2 || strings.Count(help, "</blockquote>") != 2 {
 		t.Fatalf("help blockquotes are malformed: %s", help)
 	}
-	for _, expected := range []string{"<b>/start</b>", "<b>/help</b>", "<b>/new</b>", "<b>/reset</b>", "Limpa partidas perdidas ou inacabadas", "@ExampleBot", "Go (Golang)", "@unopybot", "<b>Regras</b>", "Empilhamento", "Blefe do +4", "Trocar cartas"} {
+	for _, expected := range []string{"<b>/start</b>", "<b>/help</b>", "<b>/newgame</b>", "<b>/reset</b>", "Limpa partidas perdidas ou inacabadas", "@ExampleBot", "Go (Golang)", "@unopybot", "<b>Regras</b>", "Empilhamento", "Blefe do +4", "Trocar cartas"} {
 		if !strings.Contains(help, expected) {
 			t.Fatalf("help is missing %q: %s", expected, help)
 		}

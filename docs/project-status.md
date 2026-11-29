@@ -68,14 +68,14 @@ removidos, e a imagem Docker deixou de ter runtime Node.
 
 ### Modo único
 
-O Caseiro é o único modo. O grupo não guarda mais o modo padrão e `/new`
+O Caseiro é o único modo. O grupo não guarda mais o modo padrão e `/newgame`
 ignora seus argumentos. A engine continua genérica — `ClassicRules()` e
 `BotRules()` existem para os testes.
 
 ### Comandos em inglês, textos em português
 
 Os nomes dos comandos são **sempre ingleses** em grupos e no privado
-(`/new`, `/join`, `/settings`, `/help`…). As mensagens, ajuda e descrições do
+(`/newgame`, `/join`, `/settings`, `/help`…). As mensagens, ajuda e descrições do
 menu continuam em português. O menu do Telegram é registrado nos escopos
 default, privado e grupo, sem override por chat. A migration 0015 normalizou
 `group_configs.command_language` para `en`; a coluna permanece apenas por

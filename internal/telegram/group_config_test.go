@@ -37,9 +37,9 @@ func TestNovoAlwaysUsesHouseRules(t *testing.T) {
 	for _, tt := range []struct {
 		cmd string
 	}{
-		{"/new"},
-		{"/new classico"},
-		{"/new caseiro"},
+		{"/newgame"},
+		{"/newgame classico"},
+		{"/newgame caseiro"},
 	} {
 		t.Run(tt.cmd, func(t *testing.T) {
 			svc, _ := game.NewService()
@@ -47,7 +47,7 @@ func TestNovoAlwaysUsesHouseRules(t *testing.T) {
 			r := &configRepo{config: groups.Defaults(42)}
 			r.config.RankingSystem = groups.Updated
 			h.groupConfigs = r
-			h.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 42, Type: "group"}, From: &telego.User{ID: 1}, Text: strings.Replace(tt.cmd, "/new", "/new@unokamikaze", 1)})
+			h.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 42, Type: "group"}, From: &telego.User{ID: 1}, Text: strings.Replace(tt.cmd, "/newgame", "/newgame@unokamikaze", 1)})
 			summary, err := svc.FindChatGame(t.Context(), 42)
 			if err != nil {
 				t.Fatal(err)

@@ -28,11 +28,11 @@ func TestCommandHandler_NovoEntrarIniciarCancelar(t *testing.T) {
 	ctx := context.Background()
 	chatID := int64(-100100)
 
-	// 1. /new by Alice (ID 1)
+	// 1. /newgame by Alice (ID 1)
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup", Title: "UNO Fun"},
 		From: &telego.User{ID: 1, FirstName: "Alice", Username: "alice"},
-		Text: "/new@unokamikaze",
+		Text: "/newgame@unokamikaze",
 	})
 
 	lastMsg := mockAPI.LastSentMessage()
@@ -177,11 +177,11 @@ func TestCommandHandler_FiltersAndAliases(t *testing.T) {
 	cmdHandler := NewCommandHandler(mockAPI, svc, renderer, tokens, "unokamikaze", nil)
 	ctx := context.Background()
 
-	// 1. Command addressed to another bot: /new@otherbot -> ignored!
+	// 1. Command addressed to another bot: /newgame@otherbot -> ignored!
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: -1001, Type: "supergroup"},
 		From: &telego.User{ID: 1, FirstName: "User"},
-		Text: "/new@otherbot",
+		Text: "/newgame@otherbot",
 	})
 	if len(mockAPI.SentMessages) != 0 {
 		t.Fatalf("expected no response to command addressed to other bot")
@@ -191,7 +191,7 @@ func TestCommandHandler_FiltersAndAliases(t *testing.T) {
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: -1001, Type: "supergroup"},
 		From: &telego.User{ID: 2, FirstName: "BotUser", IsBot: true},
-		Text: "/new@unokamikaze",
+		Text: "/newgame@unokamikaze",
 	})
 	if len(mockAPI.SentMessages) != 0 {
 		t.Fatalf("expected no response to bot sender")
@@ -202,7 +202,7 @@ func TestCommandHandler_FiltersAndAliases(t *testing.T) {
 		Chat:       telego.Chat{ID: -1001, Type: "supergroup"},
 		From:       &telego.User{ID: 1, FirstName: "User"},
 		SenderChat: &telego.Chat{ID: -10099, Type: "channel"},
-		Text:       "/new@unokamikaze",
+		Text:       "/newgame@unokamikaze",
 	})
 	if !strings.Contains(mockAPI.LastSentMessage(), "não como canal") {
 		t.Fatalf("expected sender chat warning, got: %s", mockAPI.LastSentMessage())
@@ -214,17 +214,17 @@ func TestCommandHandler_FiltersAndAliases(t *testing.T) {
 		From:            &telego.User{ID: 1, FirstName: "User"},
 		IsTopicMessage:  true,
 		MessageThreadID: 42,
-		Text:            "/new@unokamikaze",
+		Text:            "/newgame@unokamikaze",
 	})
 	if !strings.Contains(mockAPI.LastSentMessage(), "Tópicos de fórum ainda não são suportados") {
 		t.Fatalf("expected forum topic warning, got: %s", mockAPI.LastSentMessage())
 	}
 
-	// 5. Private chat /help vs /new
+	// 5. Private chat /help vs /newgame
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: 100, Type: "private"},
 		From: &telego.User{ID: 100, FirstName: "User"},
-		Text: "/new@unokamikaze",
+		Text: "/newgame@unokamikaze",
 	})
 	if !strings.Contains(mockAPI.LastSentMessage(), "Este comando só pode ser utilizado em grupos") {
 		t.Fatalf("expected private chat group warning, got: %s", mockAPI.LastSentMessage())
@@ -243,7 +243,7 @@ func TestCommandHandler_FiltersAndAliases(t *testing.T) {
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: -1002, Type: "supergroup"},
 		From: &telego.User{ID: 1, FirstName: "User"},
-		Text: "/new@unokamikaze",
+		Text: "/newgame@unokamikaze",
 	})
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: -1002, Type: "supergroup"},
@@ -254,14 +254,14 @@ func TestCommandHandler_FiltersAndAliases(t *testing.T) {
 		t.Fatalf("expected /kill to act as cancel alias, got: %s", mockAPI.LastSentMessage())
 	}
 
-	// 7. Case-insensitive bot username command: /new@UNOKAMIKAZE works with unokamikaze
+	// 7. Case-insensitive bot username command: /newgame@UNOKAMIKAZE works with unokamikaze
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: -1003, Type: "supergroup", Title: "Test Group"},
 		From: &telego.User{ID: 10, FirstName: "Creator"},
-		Text: "/new@UNOKAMIKAZE",
+		Text: "/newgame@UNOKAMIKAZE",
 	})
 	if !strings.Contains(mockAPI.LastSentMessage(), "Partida de UNO") {
-		t.Fatalf("expected /new@UNOKAMIKAZE to work, got: %s", mockAPI.LastSentMessage())
+		t.Fatalf("expected /newgame@UNOKAMIKAZE to work, got: %s", mockAPI.LastSentMessage())
 	}
 	// Verify creator is NOT auto-enrolled (0 players in lobby)
 	gSummary, err := svc.FindChatGame(ctx, game.ChatID(-1003))
@@ -311,7 +311,7 @@ func TestCommandHandler_PrivateStartAndHelp(t *testing.T) {
 	if help.ReplyMarkup != nil {
 		t.Fatalf("help should not repeat the start keyboard: %#v", help.ReplyMarkup)
 	}
-	for _, expected := range []string{"<blockquote>", "</blockquote>", "<b>/new</b>", "<b>/reset</b>", "@dynamicbot_42", "versão brasileira", "Go (Golang)", "@unopybot"} {
+	for _, expected := range []string{"<blockquote>", "</blockquote>", "<b>/newgame</b>", "<b>/reset</b>", "@dynamicbot_42", "versão brasileira", "Go (Golang)", "@unopybot"} {
 		if !strings.Contains(help.Text, expected) {
 			t.Fatalf("help is missing %q: %s", expected, help.Text)
 		}
@@ -329,7 +329,7 @@ func TestCommandHandler_StartGroupDeepLinkDoesNotStartGame(t *testing.T) {
 		From: &telego.User{ID: 42, FirstName: "User"},
 		Text: "/start@DynamicBot_42 true",
 	})
-	if !strings.Contains(mockAPI.LastSentMessage(), "UnoKamikaze adicionado") || !strings.Contains(mockAPI.LastSentMessage(), "/new") {
+	if !strings.Contains(mockAPI.LastSentMessage(), "UnoKamikaze adicionado") || !strings.Contains(mockAPI.LastSentMessage(), "/newgame") {
 		t.Fatalf("unexpected startgroup response: %s", mockAPI.LastSentMessage())
 	}
 	if _, err := svc.FindChatGame(t.Context(), game.ChatID(chat.ID)); !errors.Is(err, game.ErrNoActiveGame) {
@@ -384,7 +384,7 @@ func TestCommandHandler_ResetByOwnerInvalidatesStateAndTokens(t *testing.T) {
 	chatID := int64(-2001)
 	owner := int64(10)
 
-	handler.HandleMessage(ctx, &telego.Message{Chat: telego.Chat{ID: chatID, Type: "supergroup", Title: "Reset"}, From: &telego.User{ID: owner}, Text: "/new@unokamikaze"})
+	handler.HandleMessage(ctx, &telego.Message{Chat: telego.Chat{ID: chatID, Type: "supergroup", Title: "Reset"}, From: &telego.User{ID: owner}, Text: "/newgame@unokamikaze"})
 	summary, err := svc.FindChatGame(ctx, game.ChatID(chatID))
 	if err != nil {
 		t.Fatal(err)
@@ -403,7 +403,7 @@ func TestCommandHandler_ResetByOwnerInvalidatesStateAndTokens(t *testing.T) {
 	if _, status := tokens.ConsumeAction(token, uno.PlayerID(owner)); status != ConsumeNotFound {
 		t.Fatalf("old token survived reset: %v", status)
 	}
-	handler.HandleMessage(ctx, &telego.Message{Chat: telego.Chat{ID: chatID, Type: "supergroup", Title: "Reset"}, From: &telego.User{ID: owner}, Text: "/new@unokamikaze"})
+	handler.HandleMessage(ctx, &telego.Message{Chat: telego.Chat{ID: chatID, Type: "supergroup", Title: "Reset"}, From: &telego.User{ID: owner}, Text: "/newgame@unokamikaze"})
 	if _, err := svc.FindChatGame(ctx, game.ChatID(chatID)); err != nil {
 		t.Fatalf("new game failed after reset: %v", err)
 	}
@@ -426,7 +426,7 @@ func TestCommandHandler_ResetByAdminAndRejectMember(t *testing.T) {
 			handler := NewCommandHandler(mockAPI, svc, NewRenderer(NewUserCache(100)), NewTokenStore(100, 10, time.Now, nil), "unokamikaze", nil)
 			ctx := context.Background()
 			chatID := int64(-2100)
-			handler.HandleMessage(ctx, &telego.Message{Chat: telego.Chat{ID: chatID, Type: "supergroup"}, From: &telego.User{ID: 10}, Text: "/new@unokamikaze"})
+			handler.HandleMessage(ctx, &telego.Message{Chat: telego.Chat{ID: chatID, Type: "supergroup"}, From: &telego.User{ID: 10}, Text: "/newgame@unokamikaze"})
 			handler.HandleMessage(ctx, &telego.Message{Chat: telego.Chat{ID: chatID, Type: "supergroup"}, From: &telego.User{ID: 20}, Text: "/reset@unokamikaze"})
 			_, err := svc.FindChatGame(ctx, game.ChatID(chatID))
 			if test.allowed && !errors.Is(err, game.ErrNoActiveGame) {
@@ -502,7 +502,7 @@ func TestOrdinaryThreadsAllowCommandsAndReset(t *testing.T) {
 				t.Fatal(err)
 			}
 			h := NewCommandHandler(api, svc, NewRenderer(nil), NewTokenStore(100, 10, time.Now, nil), "unokamikaze", nil)
-			msg := &telego.Message{Chat: telego.Chat{ID: -8001, Type: "supergroup"}, From: &telego.User{ID: 1, FirstName: "Owner"}, MessageThreadID: 42, Text: "/new@unokamikaze"}
+			msg := &telego.Message{Chat: telego.Chat{ID: -8001, Type: "supergroup"}, From: &telego.User{ID: 1, FirstName: "Owner"}, MessageThreadID: 42, Text: "/newgame@unokamikaze"}
 			h.HandleMessage(t.Context(), msg)
 			summary, err := svc.FindChatGame(t.Context(), game.ChatID(msg.Chat.ID))
 			if err != nil {
@@ -547,7 +547,7 @@ func TestRealTopicsRemainBlockedRegardlessOfThreadID(t *testing.T) {
 		api := newMockBotAPI()
 		svc, _ := game.NewService()
 		h := NewCommandHandler(api, svc, NewRenderer(nil), NewTokenStore(100, 10, time.Now, nil), "unokamikaze", nil)
-		msg := &telego.Message{Chat: telego.Chat{ID: -8002, Type: "supergroup"}, From: &telego.User{ID: 1}, Text: "/new@unokamikaze"}
+		msg := &telego.Message{Chat: telego.Chat{ID: -8002, Type: "supergroup"}, From: &telego.User{ID: 1}, Text: "/newgame@unokamikaze"}
 		h.HandleMessage(t.Context(), msg)
 		summary, err := svc.FindChatGame(t.Context(), game.ChatID(msg.Chat.ID))
 		if err != nil {
@@ -598,7 +598,7 @@ func TestCommandHandler_EntrarRoomLockedAndReentry(t *testing.T) {
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
 		From: &telego.User{ID: 10, FirstName: "Owner"},
-		Text: "/new@unokamikaze",
+		Text: "/newgame@unokamikaze",
 	})
 
 	// 2. Players 1, 2, 3 join
@@ -677,7 +677,7 @@ func TestCommandHandler_EntrarAlreadyFinished(t *testing.T) {
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
 		From: &telego.User{ID: 10, FirstName: "Owner"},
-		Text: "/new@unokamikaze",
+		Text: "/newgame@unokamikaze",
 	})
 	for _, id := range []int64{1, 2, 3} {
 		cmdHandler.HandleMessage(ctx, &telego.Message{
@@ -794,7 +794,7 @@ func TestCancelGameByAdminAndCreator(t *testing.T) {
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID1, Type: "supergroup", Title: "UNO Admin Test"},
 		From: &telego.User{ID: 10, FirstName: "CreatorAlice"},
-		Text: "/new@unokamikaze",
+		Text: "/newgame@unokamikaze",
 	})
 
 	// Non-admin, non-creator attempts to cancel -> forbidden
@@ -824,7 +824,7 @@ func TestCancelGameByAdminAndCreator(t *testing.T) {
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID2, Type: "supergroup", Title: "UNO Creator Test"},
 		From: &telego.User{ID: 10, FirstName: "CreatorAlice"},
-		Text: "/new@unokamikaze",
+		Text: "/newgame@unokamikaze",
 	})
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID2, Type: "supergroup", Title: "UNO Creator Test"},
@@ -873,7 +873,7 @@ func TestNovoCommandReplacesUnstartedLobbyAndProtectsStartedGame(t *testing.T) {
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup", Title: "UNO Replace Test"},
 		From: &telego.User{ID: 10, FirstName: "Alice"},
-		Text: "/new@unokamikaze",
+		Text: "/newgame@unokamikaze",
 	})
 	firstGame, err := svc.FindChatGame(ctx, game.ChatID(chatID))
 	if err != nil {
@@ -887,11 +887,11 @@ func TestNovoCommandReplacesUnstartedLobbyAndProtectsStartedGame(t *testing.T) {
 		Text: "/join@unokamikaze",
 	})
 
-	// 2. User 30 sends /new on unstarted lobby -> must create fresh clean lobby
+	// 2. User 30 sends /newgame on unstarted lobby -> must create fresh clean lobby
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup", Title: "UNO Replace Test"},
 		From: &telego.User{ID: 30, FirstName: "Charlie"},
-		Text: "/new@unokamikaze",
+		Text: "/newgame@unokamikaze",
 	})
 
 	secondGame, err := svc.FindChatGame(ctx, game.ChatID(chatID))
@@ -899,7 +899,7 @@ func TestNovoCommandReplacesUnstartedLobbyAndProtectsStartedGame(t *testing.T) {
 		t.Fatalf("failed to find chat game after replace: %v", err)
 	}
 	if secondGame.GameID == firstGame.GameID {
-		t.Fatalf("expected new game ID after /new on unstarted lobby, but got same ID %s", firstGame.GameID)
+		t.Fatalf("expected new game ID after /newgame on unstarted lobby, but got same ID %s", firstGame.GameID)
 	}
 
 	// Verify clean lobby message was sent
@@ -930,11 +930,11 @@ func TestNovoCommandReplacesUnstartedLobbyAndProtectsStartedGame(t *testing.T) {
 		t.Fatalf("expected game to be started, got: %+v, err: %v", startedGame, err)
 	}
 
-	// 4. User 50 sends /new while match is in progress -> MUST NOT REPLACE!
+	// 4. User 50 sends /newgame while match is in progress -> MUST NOT REPLACE!
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup", Title: "UNO Replace Test"},
 		From: &telego.User{ID: 50, FirstName: "Eve"},
-		Text: "/new@unokamikaze",
+		Text: "/newgame@unokamikaze",
 	})
 
 	blockedMsg := mockAPI.LastSentMessage()

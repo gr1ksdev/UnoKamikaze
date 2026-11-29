@@ -74,7 +74,7 @@ português.
 |---|---|
 | `/start` | Apresentação no privado / deep link; inicia a partida no grupo |
 | `/help` | Lista de comandos e instruções |
-| `/new` | Cria uma partida no grupo (você é o responsável) |
+| `/newgame` | Cria uma partida no grupo (você é o responsável) |
 | `/join` | Entra na partida aberta ou em andamento |
 | `/close` · `/open` | Controla novas entradas (responsável) |
 | `/state` | Mostra o lobby ou o estado detalhado da partida |
@@ -90,7 +90,7 @@ português.
 | `/x1history` | Seu histórico global de duelos |
 
 Em grupos e supergrupos, todo comando precisa mencionar o bot:
-`/new@SeuBot`. No privado, o sufixo é opcional.
+`/newgame@SeuBot`. No privado, o sufixo é opcional.
 
 ### Como jogar as cartas
 
