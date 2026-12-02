@@ -10,10 +10,29 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// readImportedPlayerStats returns the games and points credited by applied
+// legacy ranking imports. Each 100 units represents one imported win, which
+// /stats counts as one scored game.
+func (s *Store) readImportedPlayerStats(ctx context.Context, chatID, userID int64) (games, score int64, err error) {
+	const query = `
+SELECT coalesce(sum(GREATEST(e.source_score_units / 100, 1)), 0)::bigint,
+       coalesce(sum(e.source_score_units), 0)::bigint
+FROM ranking_import_entries e
+JOIN ranking_imports i ON i.import_id = e.import_id
+WHERE e.linked_user_id = $2
+  AND e.applied_at IS NOT NULL
+  AND e.status = 'linked'
+  AND ($1::bigint = 0 OR i.chat_id = $1)`
+	if err := s.pool.QueryRow(ctx, query, chatID, userID).Scan(&games, &score); err != nil {
+		return 0, 0, operationError(ctx, "read imported player stats")
+	}
+	return games, score, nil
+}
+
 var _ ranking.PlayerStatsRepository = (*Store)(nil)
 
-// ReadPlayerStats aggregates the scored, eligible participation of one player.
-// A zero chatID aggregates every group.
+// ReadPlayerStats aggregates the scored, eligible participation of one player,
+// including applied legacy ranking imports. A zero chatID aggregates every group.
 func (s *Store) ReadPlayerStats(ctx context.Context, chatID, userID int64, at time.Time) (ranking.PlayerStats, error) {
 	if userID <= 0 {
 		return ranking.PlayerStats{}, groups.ErrInvalid
@@ -61,8 +80,25 @@ ORDER BY g.ranking_system`
 		}
 		return ranking.PlayerStats{}, operationError(ctx, "read player stats")
 	}
-	if !found {
-		return ranking.PlayerStats{}, nil
+	rows.Close()
+
+	importedGames, importedScore, err := s.readImportedPlayerStats(ctx, chatID, userID)
+	if err != nil {
+		return ranking.PlayerStats{}, err
+	}
+	if importedGames > 0 {
+		importedWins := importedScore / 100
+		switch {
+		case !found:
+			stats.System = groups.Legacy
+			stats.Games = importedGames
+			stats.Wins = importedWins
+			stats.Score = ranking.Units(importedScore)
+		case stats.System == groups.Legacy:
+			stats.Games += importedGames
+			stats.Wins += importedWins
+			stats.Score += ranking.Units(importedScore)
+		}
 	}
 	return stats, nil
 }

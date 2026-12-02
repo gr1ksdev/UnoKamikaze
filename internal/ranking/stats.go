@@ -21,7 +21,8 @@ type PlayerStats struct {
 	Total        int
 }
 
-// HasHistory reports whether the player has any scored, eligible participation.
+// HasHistory reports whether the player has any scored, eligible participation
+// or an applied legacy ranking import.
 func (p PlayerStats) HasHistory() bool { return p.Games > 0 }
 
 // PlayerStatsRepository reads the accumulated history of a single player.
