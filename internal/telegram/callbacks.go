@@ -7,24 +7,30 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/gr1ksdev/UnoKamikaze/internal/rankingimport"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/mymmrac/telego"
 )
 
 type CallbackHandler struct {
-	bot           BotAPI
-	service       *game.Service
-	renderer      *Renderer
-	tokens        *TokenStore
-	current       *currentGameTracker
-	x1Tracker     *x1Tracker
-	logger        *slog.Logger
-	groupsService *groups.Service
-	knownUsers    groups.UserRepository
+	bot            BotAPI
+	service        *game.Service
+	renderer       *Renderer
+	tokens         *TokenStore
+	current        *currentGameTracker
+	x1Tracker      *x1Tracker
+	logger         *slog.Logger
+	groupsService  *groups.Service
+	knownUsers     groups.UserRepository
+	rankingImports rankingimport.Repository
+	observedCache  *observedUserCache
+	ensuredChats   *sync.Map
+	botUsername    string
 }
 
 func (h *CallbackHandler) SetGroupsService(s *groups.Service) {
@@ -71,6 +77,14 @@ func (h *CallbackHandler) HandleCallback(ctx context.Context, cq *telego.Callbac
 		return
 	}
 
+	if cq.Message != nil && (cq.Message.GetChat().Type == "group" || cq.Message.GetChat().Type == "supergroup") {
+		var groupConfigs groups.Repository
+		if h.groupsService != nil {
+			groupConfigs = h.groupsService.Repository
+		}
+		observeGroupUserWithCache(ctx, groupConfigs, h.knownUsers, h.observedCache, h.ensuredChats, cq.Message.GetChat().ID, &cq.From)
+	}
+
 	switch {
 	case strings.HasPrefix(data, "start_"):
 		h.handleStartCallback(ctx, cq, strings.TrimPrefix(data, "start_"))
@@ -80,6 +94,8 @@ func (h *CallbackHandler) HandleCallback(ctx context.Context, cq *telego.Callbac
 		h.handleX1Play(ctx, cq, strings.TrimPrefix(data, "x1play_"))
 	case strings.HasPrefix(data, "cfg_"):
 		h.handleConfigCallback(ctx, cq, data)
+	case strings.HasPrefix(data, "imp_"):
+		h.handleImportCallback(ctx, cq, data)
 	case strings.HasPrefix(data, "view_"):
 		// Legacy refresh route: messages sent before the state button was
 		// removed may still carry it. It also clears the keyboard of a game

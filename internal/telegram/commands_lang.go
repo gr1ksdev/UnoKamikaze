@@ -11,90 +11,94 @@ import (
 type commandID string
 
 const (
-	cmdNew     commandID = "newgame"
-	cmdJoin    commandID = "join"
-	cmdStart   commandID = "start"
-	cmdLeave   commandID = "leave"
-	cmdClose   commandID = "close"
-	cmdOpen    commandID = "open"
-	cmdKill    commandID = "kill"
-	cmdSkip    commandID = "skip"
-	cmdKick    commandID = "kick"
-	cmdState   commandID = "state"
-	cmdRanking commandID = "ranking"
-	cmdStats   commandID = "stats"
-	cmdConfig  commandID = "settings"
-	cmdReset   commandID = "reset"
-	cmdHelp    commandID = "help"
-	cmdX1New   commandID = "x1new"
-	cmdX1Hist  commandID = "x1history"
+	cmdNew           commandID = "newgame"
+	cmdJoin          commandID = "join"
+	cmdStart         commandID = "start"
+	cmdLeave         commandID = "leave"
+	cmdClose         commandID = "close"
+	cmdOpen          commandID = "open"
+	cmdKill          commandID = "kill"
+	cmdSkip          commandID = "skip"
+	cmdKick          commandID = "kick"
+	cmdState         commandID = "state"
+	cmdRanking       commandID = "ranking"
+	cmdStats         commandID = "stats"
+	cmdConfig        commandID = "settings"
+	cmdImportRanking commandID = "importranking"
+	cmdReset         commandID = "reset"
+	cmdHelp          commandID = "help"
+	cmdX1New         commandID = "x1new"
+	cmdX1Hist        commandID = "x1history"
 )
 
 var commandNames = map[string]commandID{
-	"newgame":   cmdNew,
-	"join":      cmdJoin,
-	"start":     cmdStart,
-	"leave":     cmdLeave,
-	"close":     cmdClose,
-	"open":      cmdOpen,
-	"kill":      cmdKill,
-	"skip":      cmdSkip,
-	"kick":      cmdKick,
-	"state":     cmdState,
-	"ranking":   cmdRanking,
-	"stats":     cmdStats,
-	"settings":  cmdConfig,
-	"reset":     cmdReset,
-	"help":      cmdHelp,
-	"x1new":     cmdX1New,
-	"x1history": cmdX1Hist,
+	"newgame":       cmdNew,
+	"join":          cmdJoin,
+	"start":         cmdStart,
+	"leave":         cmdLeave,
+	"close":         cmdClose,
+	"open":          cmdOpen,
+	"kill":          cmdKill,
+	"skip":          cmdSkip,
+	"kick":          cmdKick,
+	"state":         cmdState,
+	"ranking":       cmdRanking,
+	"stats":         cmdStats,
+	"settings":      cmdConfig,
+	"importranking": cmdImportRanking,
+	"reset":         cmdReset,
+	"help":          cmdHelp,
+	"x1new":         cmdX1New,
+	"x1history":     cmdX1Hist,
 }
 
 var commandSpelling = map[commandID]string{
-	cmdNew:     "/newgame",
-	cmdJoin:    "/join",
-	cmdStart:   "/start",
-	cmdLeave:   "/leave",
-	cmdClose:   "/close",
-	cmdOpen:    "/open",
-	cmdKill:    "/kill",
-	cmdSkip:    "/skip",
-	cmdKick:    "/kick",
-	cmdState:   "/state",
-	cmdRanking: "/ranking",
-	cmdStats:   "/stats",
-	cmdConfig:  "/settings",
-	cmdReset:   "/reset",
-	cmdHelp:    "/help",
-	cmdX1New:   "/x1new",
-	cmdX1Hist:  "/x1history",
+	cmdNew:           "/newgame",
+	cmdJoin:          "/join",
+	cmdStart:         "/start",
+	cmdLeave:         "/leave",
+	cmdClose:         "/close",
+	cmdOpen:          "/open",
+	cmdKill:          "/kill",
+	cmdSkip:          "/skip",
+	cmdKick:          "/kick",
+	cmdState:         "/state",
+	cmdRanking:       "/ranking",
+	cmdStats:         "/stats",
+	cmdConfig:        "/settings",
+	cmdImportRanking: "/importranking",
+	cmdReset:         "/reset",
+	cmdHelp:          "/help",
+	cmdX1New:         "/x1new",
+	cmdX1Hist:        "/x1history",
 }
 
 // Menu descriptions are Portuguese: only the command names are English.
 var commandDescriptions = map[commandID]string{
-	cmdNew:     "Criar uma nova partida de UNO",
-	cmdJoin:    "Entrar na partida de UNO",
-	cmdStart:   "Iniciar a partida",
-	cmdLeave:   "Sair da partida em andamento",
-	cmdClose:   "Impede novos jogadores de entrar",
-	cmdOpen:    "Permite novas entradas",
-	cmdKill:    "Cancelar a partida",
-	cmdSkip:    "Pular o turno do jogador atual",
-	cmdKick:    "Expulsar um jogador da partida",
-	cmdState:   "Ver o estado atual da partida",
-	cmdRanking: "Ver o ranking acumulado do grupo",
-	cmdStats:   "Ver suas estatísticas no grupo",
-	cmdConfig:  "Configurar o ranking do grupo",
-	cmdReset:   "Limpa partidas perdidas ou inacabadas",
-	cmdHelp:    "Ver comandos e instruções",
-	cmdX1New:   "Criar um duelo 1x1 no grupo",
-	cmdX1Hist:  "Ver seu histórico de duelos",
+	cmdNew:           "Criar uma nova partida de UNO",
+	cmdJoin:          "Entrar na partida de UNO",
+	cmdStart:         "Iniciar a partida",
+	cmdLeave:         "Sair da partida em andamento",
+	cmdClose:         "Impede novos jogadores de entrar",
+	cmdOpen:          "Permite novas entradas",
+	cmdKill:          "Cancelar a partida",
+	cmdSkip:          "Pular o turno do jogador atual",
+	cmdKick:          "Expulsar um jogador da partida",
+	cmdState:         "Ver o estado atual da partida",
+	cmdRanking:       "Ver o ranking acumulado do grupo",
+	cmdStats:         "Ver suas estatísticas no grupo",
+	cmdConfig:        "Configurar o ranking do grupo",
+	cmdImportRanking: "Importar ranking mensal legado no grupo",
+	cmdReset:         "Limpa partidas perdidas ou inacabadas",
+	cmdHelp:          "Ver comandos e instruções",
+	cmdX1New:         "Criar um duelo 1x1 no grupo",
+	cmdX1Hist:        "Ver seu histórico de duelos",
 }
 
 var groupMenuOrder = []commandID{
 	cmdNew, cmdJoin, cmdStart, cmdLeave, cmdClose, cmdOpen,
 	cmdKill, cmdSkip, cmdKick, cmdState, cmdRanking, cmdStats,
-	cmdConfig, cmdReset, cmdX1New, cmdX1Hist, cmdHelp,
+	cmdConfig, cmdImportRanking, cmdReset, cmdX1New, cmdX1Hist, cmdHelp,
 }
 
 func resolveCommand(raw string) (commandID, bool) {

@@ -8,11 +8,13 @@ import (
 	"log/slog"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
+	"github.com/gr1ksdev/UnoKamikaze/internal/rankingimport"
 	"github.com/gr1ksdev/UnoKamikaze/internal/statscard"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/gr1ksdev/UnoKamikaze/internal/x1"
@@ -45,6 +47,7 @@ func replyParameters(ctx context.Context) *telego.ReplyParameters {
 
 type CommandHandler struct {
 	rankingService *ranking.Service
+	rankingImports rankingimport.Repository
 	avatarFetcher  AvatarFetcher
 	statsCache     *statsCardCache
 	renderGroup    singleflight.Group
@@ -53,6 +56,8 @@ type CommandHandler struct {
 	x1Repo         x1.Repository
 	x1Tracker      *x1Tracker
 	knownUsers     groups.UserRepository
+	observedCache  *observedUserCache
+	ensuredChats   sync.Map
 	finalize       func(context.Context, game.Outcome) func()
 	groupConfigs   groups.Repository
 	groupsService  *groups.Service
@@ -95,14 +100,15 @@ func NewCommandHandler(
 		logger = slog.Default()
 	}
 	return &CommandHandler{
-		bot:         bot,
-		service:     service,
-		renderer:    renderer,
-		tokens:      tokens,
-		botUsername: strings.ToLower(botUsername),
-		logger:      logger,
-		statsCache:  newStatsCardCache(statsCacheLimit),
-		renderCard:  statscard.Render,
+		bot:           bot,
+		service:       service,
+		renderer:      renderer,
+		tokens:        tokens,
+		botUsername:   strings.ToLower(botUsername),
+		logger:        logger,
+		statsCache:    newStatsCardCache(statsCacheLimit),
+		renderCard:    statscard.Render,
+		observedCache: newObservedUserCache(0),
 	}
 }
 
@@ -204,14 +210,24 @@ func (h *CommandHandler) reply(ctx context.Context, chatID int64, text string, m
 }
 
 func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message) {
-	if msg == nil || msg.Text == "" {
+	if msg == nil {
 		return
 	}
 	ctx = withReplyTo(ctx, msg.MessageID)
 
-	// Update user in presentation cache if From is available
+	isGroup := msg.Chat.Type == "group" || msg.Chat.Type == "supergroup"
+	// Update user in presentation cache and persistent group directory if From is available
 	if msg.From != nil {
 		h.renderer.userCache.Put(uno.PlayerID(msg.From.ID), msg.From.FirstName, msg.From.Username)
+		if isGroup && msg.SenderChat == nil && !msg.IsTopicMessage {
+			observeGroupUserWithCache(ctx, h.groupConfigs, h.knownUsers, h.observedCache, &h.ensuredChats, msg.Chat.ID, msg.From)
+		}
+	}
+	if isGroup && msg.ReplyToMessage != nil && msg.ReplyToMessage.From != nil && msg.ReplyToMessage.SenderChat == nil && !msg.IsTopicMessage {
+		observeGroupUserWithCache(ctx, h.groupConfigs, h.knownUsers, h.observedCache, &h.ensuredChats, msg.Chat.ID, msg.ReplyToMessage.From)
+	}
+	if msg.Text == "" {
+		return
 	}
 
 	cmdName, fields, ok := parseMessageCommand(msg, h.botUsername)
@@ -236,13 +252,12 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 
 	actorID := uno.PlayerID(msg.From.ID)
 	chatID := game.ChatID(msg.Chat.ID)
-	isGroup := msg.Chat.Type == "group" || msg.Chat.Type == "supergroup"
 
 	// Private chats have no group setting: Portuguese spelling is the default.
 	if !isGroup {
 		// /start is a Telegram convention and stays universal in private.
 		if cmdName == "start" {
-			h.reply(ctx, msg.Chat.ID, h.renderer.RenderWelcome(), makePrivateStartButtons(h.botUsername))
+			h.reply(ctx, msg.Chat.ID, h.renderer.RenderWelcome(h.botUsername), makePrivateStartButtons(h.botUsername))
 			return
 		}
 		id, ok := resolveCommand(cmdName)
@@ -329,6 +344,8 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 		h.HandleReset(ctx, msg, nil)
 	case cmdConfig:
 		h.handleConfig(ctx, msg)
+	case cmdImportRanking:
+		h.handleImportRanking(ctx, msg)
 	case cmdHelp:
 		h.reply(ctx, int64(msg.Chat.ID), h.renderer.RenderHelp(h.botUsername), nil)
 	}

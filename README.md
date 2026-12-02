@@ -85,6 +85,7 @@ português.
 | `/kick` | Expulsa um jogador; responda à mensagem dele |
 | `/kill` | Cancela a partida (responsável, criador ou admin) |
 | `/settings` | Configura o sistema de ranking do grupo |
+| `/importranking` | Importa um ranking mensal de uma lista antiga para o grupo (admin; pede confirmação) |
 | `/reset` | Recupera o grupo e limpa partida e histórico |
 | `/x1new` | Abre um duelo 1x1 no grupo (entrada e início por botões) |
 | `/x1history` | Seu histórico global de duelos |

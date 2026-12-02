@@ -20,6 +20,7 @@ import (
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
+	"github.com/gr1ksdev/UnoKamikaze/internal/rankingimport"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/gr1ksdev/UnoKamikaze/internal/x1"
 	"github.com/mymmrac/telego"
@@ -45,6 +46,7 @@ const (
 type Bot struct {
 	finalizer        *game.Finalizer
 	resultRepository ranking.Repository
+	rankingImports   rankingimport.Repository
 	groupConfigs     groups.Repository
 	knownUsers       groups.UserRepository
 	groupsService    *groups.Service
@@ -82,6 +84,13 @@ func (b *Bot) SetKnownUsers(repository groups.UserRepository) {
 	b.knownUsers = repository
 	b.cmdHandler.knownUsers = repository
 	b.cbHandler.knownUsers = repository
+}
+
+// SetRankingImports enables /importranking staging, reconciliation and application.
+func (b *Bot) SetRankingImports(repository rankingimport.Repository) {
+	b.rankingImports = repository
+	b.cmdHandler.rankingImports = repository
+	b.cbHandler.rankingImports = repository
 }
 
 // SetReadyCallback registers a hook invoked once the transport is serving
@@ -150,6 +159,8 @@ func New(api BotAPI, service *game.Service, tokens *TokenStore, renderer *Render
 	b.cbHandler = NewCallbackHandler(api, service, renderer, tokens, logger)
 	b.cbHandler.current = b.current
 	b.cbHandler.x1Tracker = b.x1Tracker
+	b.cbHandler.observedCache = b.cmdHandler.observedCache
+	b.cbHandler.ensuredChats = &b.cmdHandler.ensuredChats
 	b.cmdHandler.x1Tracker = b.x1Tracker
 	return b
 }
@@ -167,6 +178,7 @@ func (b *Bot) Run(ctx context.Context) error {
 	b.usernamePublic.Store(me.Username)
 	b.renderer.SetBotID(me.ID)
 	b.cmdHandler.botUsername = me.Username
+	b.cbHandler.botUsername = me.Username
 	b.logger.Info("connected to telegram bot", "username", me.Username, "id", me.ID)
 	if !me.SupportsInlineQueries {
 		return ErrInlineModeDisabled

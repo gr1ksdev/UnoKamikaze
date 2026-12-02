@@ -318,8 +318,10 @@ O UnoKamikaze V2 é executado via `./cmd/bot` e consome diretamente a camada de 
   - Erros de transporte também são redigidos antes de sair do caller.
   - No webhook, o startup registra `webhook configured` e `webhook status`; um monitor a cada 5 minutos alerta quando houver `pending_update_count` ou erro recente de entrega.
 - **Apresentação privada**:
-  - `/start` envia boas-vindas, uma descrição curta e um botão para adicionar o
-    bot a grupos usando `https://t.me/<username>?startgroup=true`.
+  - `/start` envia boas-vindas com passo a passo, comandos (incluindo
+    `/importranking` para administradores), o bloco de regras compartilhado com
+    o `/help` e um botão para adicionar o bot a grupos usando
+    `https://t.me/<username>?startgroup=true`.
   - O username vem de `GetMe`; não há nome de bot fixo no texto nem no link.
   - O payload de grupo `/start@bot true` confirma a adição e orienta `/newgame` e
     `/help`, sem tentar iniciar uma partida inexistente. `/start` sem payload

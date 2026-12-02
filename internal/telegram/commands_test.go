@@ -286,10 +286,25 @@ func TestCommandHandler_PrivateStartAndHelp(t *testing.T) {
 		t.Fatalf("expected one welcome message, got %d", len(mockAPI.SentMessages))
 	}
 	welcome := mockAPI.SentMessages[0]
-	if !strings.Contains(welcome.Text, "Bem-vindo ao UnoKamikaze") || !strings.Contains(welcome.Text, "/help") {
-		t.Fatalf("unexpected welcome text: %s", welcome.Text)
+	for _, expected := range []string{
+		"Bem-vindo ao UnoKamikaze",
+		"Siga estes passos:",
+		"/newgame",
+		"/join",
+		"/start",
+		"@dynamicbot_42",
+		"via @dynamicbot_42",
+		"/x1new",
+		"/x1history",
+		"/importranking",
+		"Comandos do responsável pela partida",
+		"Regras",
+	} {
+		if !strings.Contains(welcome.Text, expected) {
+			t.Fatalf("welcome is missing %q: %s", expected, welcome.Text)
+		}
 	}
-	for _, forbidden := range []string{"V2", "Golang", "desenvolvida em Go"} {
+	for _, forbidden := range []string{"V2", "Golang", "desenvolvida em Go", "bot Python"} {
 		if strings.Contains(welcome.Text, forbidden) {
 			t.Fatalf("welcome contains %q: %s", forbidden, welcome.Text)
 		}

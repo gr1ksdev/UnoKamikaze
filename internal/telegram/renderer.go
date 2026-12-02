@@ -438,17 +438,66 @@ func (r *Renderer) RenderActionConfirmation(actorID uno.PlayerID, action uno.Act
 	return prefix + "\n\n" + turn
 }
 
-func (r *Renderer) RenderWelcome() string {
-	return "👋 <b>Bem-vindo ao UnoKamikaze!</b>\n\n" +
-		"Jogue UNO com seus amigos diretamente nos grupos do Telegram. Crie partidas e use sua mão pelo menu privado.\n\n" +
-		"Use /help para conhecer todos os comandos."
+func (r *Renderer) RenderWelcome(botUsername string) string {
+	mention := "@seubot"
+	if username := strings.TrimPrefix(strings.TrimSpace(botUsername), "@"); username != "" {
+		mention = "@" + html.EscapeString(username)
+	}
+
+	var sb strings.Builder
+	sb.WriteString("👋 <b>Bem-vindo ao UnoKamikaze!</b>\n\n")
+	sb.WriteString("<b>Siga estes passos:</b>\n<blockquote>")
+	sb.WriteString("1. Adicione este bot a um grupo.\n")
+	sb.WriteString(fmt.Sprintf("2. No grupo, crie uma partida com <code>%s</code> ou entre em uma partida em andamento com <code>%s</code>.\n", commandName(cmdNew), commandName(cmdJoin)))
+	sb.WriteString(fmt.Sprintf("3. Com pelo menos dois jogadores, inicie a partida com <code>%s</code>.\n", commandName(cmdStart)))
+	sb.WriteString(fmt.Sprintf("4. Toque em 🃏 <b>Suas cartas</b> na mensagem da partida, digite <code>%s</code> no campo de mensagem e aperte espaço, ou toque em <b>via %s</b> ao lado das mensagens. Você verá suas cartas (as cinzas não podem ser jogadas agora), opções extras como comprar e a opção <b>?</b> para ver o estado atual. Toque em uma opção para executar a ação.", mention, mention))
+	sb.WriteString("</blockquote>\n\n")
+
+	sb.WriteString(fmt.Sprintf("Jogadores podem entrar a qualquer momento, a menos que o lobby esteja fechado com <code>%s</code>. Para sair, use <code>%s</code>. Sem ação no prazo do turno (2 min por padrão), o turno é pulado automaticamente; <code>%s</code> também pode ser usado.\n\n",
+		commandName(cmdClose), commandName(cmdLeave), commandName(cmdSkip)))
+
+	sb.WriteString(fmt.Sprintf("<b>Configurações do grupo:</b> <code>%s</code>\n", commandName(cmdConfig)))
+	sb.WriteString(fmt.Sprintf("<b>Duelos 1x1:</b> <code>%s</code> abre um duelo no grupo; <code>%s</code> mostra seu histórico global.\n\n",
+		commandName(cmdX1New), commandName(cmdX1Hist)))
+
+	sb.WriteString("<b>Comandos do responsável pela partida:</b>\n<blockquote>")
+	sb.WriteString(fmt.Sprintf("<code>%s</code> — fecha o lobby\n", commandName(cmdClose)))
+	sb.WriteString(fmt.Sprintf("<code>%s</code> — reabre o lobby\n", commandName(cmdOpen)))
+	sb.WriteString(fmt.Sprintf("<code>%s</code> — encerra a partida\n", commandName(cmdKill)))
+	sb.WriteString(fmt.Sprintf("<code>%s</code> — expulsa um jogador (responda à mensagem dele)", commandName(cmdKick)))
+	sb.WriteString("</blockquote>\n\n")
+
+	sb.WriteString("<b>Administradores do grupo:</b>\n<blockquote>")
+	sb.WriteString(fmt.Sprintf("<code>%s</code> — importa um ranking mensal de uma lista antiga; responda à mensagem do ranking com o comando ou cole a lista depois dele. Pede confirmação antes de converter o grupo.", commandName(cmdImportRanking)))
+	sb.WriteString("</blockquote>\n\n")
+
+	writeRulesBlock(&sb)
+	sb.WriteString("\n\nUse <code>/help</code> para a lista completa de comandos.")
+	return sb.String()
+}
+
+func writeRulesBlock(sb *strings.Builder) {
+	sb.WriteString("<blockquote>")
+	sb.WriteString("📜 <b>Regras</b>\n")
+	sb.WriteString("• <b>Objetivo:</b> zerar a mão. A partida segue até restar um jogador; a ordem de saída define a colocação.\n")
+	sb.WriteString("• <b>Cartas:</b> 7 por jogador. Jogue uma carta da cor ativa ou com o mesmo número/símbolo. Coringa e +4 escolhem a cor.\n")
+	sb.WriteString("• <b>Comprar:</b> sem jogada, compre 1 carta. Se ela servir, jogue-a ou passe; se não, a vez passa. Uma compra por turno.\n")
+	sb.WriteString("• <b>Efeitos:</b> 🚫 pula o próximo; 🔄 inverte a direção (com 2 jogadores, funciona como 🚫); +2 e +4 fazem o próximo comprar e perder a vez.\n")
+	sb.WriteString("• <b>Empilhamento:</b> +2 sobre +2, +4 sobre +4, +4 sobre +2 e +2 da cor escolhida sobre +4. Quem não empilhar compra o total acumulado.\n")
+	sb.WriteString("• <b>Blefe do +4:</b> o alvo pode contestar no menu. Se o autor tinha a cor ativa, ele compra a penalidade; se não tinha, quem contestou compra a penalidade + 2 cartas.\n")
+	sb.WriteString("• <b>🔀 Trocar cartas:</b> escolha um alvo (ou manter a mão) e uma cor. O alvo decide no menu: entregar a mão, bloquear com o 🚫 da cor escolhida (perde a próxima vez) ou deixar o prazo acabar — a troca acontece.\n")
+	sb.WriteString("• <b>UNO:</b> anunciado automaticamente quando alguém fica com 1 carta.\n")
+	sb.WriteString("• <b>Tempo:</b> sem ação no prazo, o turno é pulado; cada pulo reduz o cronômetro daquele jogador (piso de 15s). <code>/skip</code> do próprio jogador é livre; de terceiros, só após o prazo.\n")
+	sb.WriteString("• <b>Limites:</b> até 10 jogadores por partida e 1 partida ativa por grupo.\n")
+	sb.WriteString("• <b>Ranking:</b> mensal por grupo; <code>/settings</code> alterna entre Vitória e Colocação.")
+	sb.WriteString("</blockquote>")
 }
 
 func (r *Renderer) RenderHelp(botUsername string) string {
 	var sb strings.Builder
 	sb.WriteString("📖 <b>UnoKamikaze — Comandos</b>\n\n<blockquote>")
 	sb.WriteString("<b>/start</b> — Mostra a apresentação do bot no privado.\n")
-	orders := []commandID{cmdNew, cmdJoin, cmdClose, cmdOpen, cmdStart, cmdState, cmdRanking, cmdStats, cmdLeave, cmdSkip, cmdKick, cmdKill, cmdReset, cmdConfig, cmdX1New, cmdX1Hist, cmdHelp}
+	orders := []commandID{cmdNew, cmdJoin, cmdClose, cmdOpen, cmdStart, cmdState, cmdRanking, cmdStats, cmdLeave, cmdSkip, cmdKick, cmdKill, cmdReset, cmdConfig, cmdImportRanking, cmdX1New, cmdX1Hist, cmdHelp}
 	for _, id := range orders {
 		sb.WriteString(fmt.Sprintf("<b>%s</b> — %s\n", commandName(id), commandDescriptions[id]))
 	}
@@ -471,20 +520,8 @@ func (r *Renderer) RenderHelp(botUsername string) string {
 	sb.WriteString("Sua mão aparece no menu inline — cartas jogáveis em cor, as demais em cinza. ")
 	sb.WriteString("O grupo vê a jogada e <code>Vez de: Fulano</code>; use <code>/state</code> para o estado completo.\n\n")
 
-	sb.WriteString("<blockquote>")
-	sb.WriteString("📜 <b>Regras</b>\n")
-	sb.WriteString("• <b>Objetivo:</b> zerar a mão. A partida segue até restar um jogador; a ordem de saída define a colocação.\n")
-	sb.WriteString("• <b>Cartas:</b> 7 por jogador. Jogue uma carta da cor ativa ou com o mesmo número/símbolo. Coringa e +4 escolhem a cor.\n")
-	sb.WriteString("• <b>Comprar:</b> sem jogada, compre 1 carta. Se ela servir, jogue-a ou passe; se não, a vez passa. Uma compra por turno.\n")
-	sb.WriteString("• <b>Efeitos:</b> 🚫 pula o próximo; 🔄 inverte a direção (com 2 jogadores, funciona como 🚫); +2 e +4 fazem o próximo comprar e perder a vez.\n")
-	sb.WriteString("• <b>Empilhamento:</b> +2 sobre +2, +4 sobre +4, +4 sobre +2 e +2 da cor escolhida sobre +4. Quem não empilhar compra o total acumulado.\n")
-	sb.WriteString("• <b>Blefe do +4:</b> o alvo pode contestar no menu. Se o autor tinha a cor ativa, ele compra a penalidade; se não tinha, quem contestou compra a penalidade + 2 cartas.\n")
-	sb.WriteString("• <b>🔀 Trocar cartas:</b> escolha um alvo (ou manter a mão) e uma cor. O alvo decide no menu: entregar a mão, bloquear com o 🚫 da cor escolhida (perde a próxima vez) ou deixar o prazo acabar — a troca acontece.\n")
-	sb.WriteString("• <b>UNO:</b> anunciado automaticamente quando alguém fica com 1 carta.\n")
-	sb.WriteString("• <b>Tempo:</b> sem ação no prazo, o turno é pulado; cada pulo reduz o cronômetro daquele jogador (piso de 15s). <code>/skip</code> do próprio jogador é livre; de terceiros, só após o prazo.\n")
-	sb.WriteString("• <b>Limites:</b> até 10 jogadores por partida e 1 partida ativa por grupo.\n")
-	sb.WriteString("• <b>Ranking:</b> mensal por grupo; <code>/settings</code> alterna entre Vitória e Colocação.")
-	sb.WriteString("</blockquote>\n\n")
+	writeRulesBlock(&sb)
+	sb.WriteString("\n\n")
 
 	sb.WriteString("🇧🇷 Esta é uma versão brasileira desenvolvida em Go (Golang), baseada no @unopybot.")
 	return sb.String()

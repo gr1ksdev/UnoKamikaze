@@ -67,9 +67,31 @@ func TestCardRepr(t *testing.T) {
 
 func TestRenderer_WelcomeAndHelp(t *testing.T) {
 	renderer := NewRenderer(nil)
-	welcome := renderer.RenderWelcome()
-	if !strings.Contains(welcome, "Bem-vindo ao UnoKamikaze") || !strings.Contains(welcome, "/help") {
-		t.Fatalf("unexpected welcome: %s", welcome)
+	welcome := renderer.RenderWelcome("ExampleBot")
+	for _, expected := range []string{
+		"Bem-vindo ao UnoKamikaze",
+		"<b>Siga estes passos:</b>",
+		"<code>/newgame</code>",
+		"<code>/join</code>",
+		"<code>/start</code>",
+		"<code>@ExampleBot</code>",
+		"<b>via @ExampleBot</b>",
+		"<b>Comandos do responsável pela partida:</b>",
+		"<code>/close</code>",
+		"<code>/open</code>",
+		"<code>/kill</code>",
+		"<code>/kick</code>",
+		"<b>Administradores do grupo:</b>",
+		"<code>/importranking</code>",
+		"<b>Regras</b>",
+		"Empilhamento",
+		"Blefe do +4",
+		"Trocar cartas",
+		"<code>/help</code>",
+	} {
+		if !strings.Contains(welcome, expected) {
+			t.Fatalf("welcome is missing %q: %s", expected, welcome)
+		}
 	}
 	if strings.Contains(welcome, "V2") || strings.Contains(welcome, "Golang") || strings.Contains(welcome, "desenvolvida em Go") {
 		t.Fatalf("welcome exposed implementation details: %s", welcome)
@@ -79,13 +101,22 @@ func TestRenderer_WelcomeAndHelp(t *testing.T) {
 	if strings.Count(help, "<blockquote>") != 2 || strings.Count(help, "</blockquote>") != 2 {
 		t.Fatalf("help blockquotes are malformed: %s", help)
 	}
-	for _, expected := range []string{"<b>/start</b>", "<b>/help</b>", "<b>/newgame</b>", "<b>/reset</b>", "Limpa partidas perdidas ou inacabadas", "@ExampleBot", "Go (Golang)", "@unopybot", "<b>Regras</b>", "Empilhamento", "Blefe do +4", "Trocar cartas"} {
+	for _, expected := range []string{"<b>/start</b>", "<b>/help</b>", "<b>/newgame</b>", "<b>/importranking</b>", "<b>/reset</b>", "Limpa partidas perdidas ou inacabadas", "@ExampleBot", "Go (Golang)", "@unopybot", "<b>Regras</b>", "Empilhamento", "Blefe do +4", "Trocar cartas"} {
 		if !strings.Contains(help, expected) {
 			t.Fatalf("help is missing %q: %s", expected, help)
 		}
 	}
 	if strings.Contains(strings.ToLower(help), "caseiro") {
 		t.Fatalf("help still mentions a single game mode by name: %s", help)
+	}
+}
+
+func TestRenderer_HelpListsEveryMenuCommand(t *testing.T) {
+	help := NewRenderer(nil).RenderHelp("ExampleBot")
+	for _, id := range groupMenuOrder {
+		if !strings.Contains(help, commandName(id)) {
+			t.Fatalf("help is missing %s", commandName(id))
+		}
 	}
 }
 
