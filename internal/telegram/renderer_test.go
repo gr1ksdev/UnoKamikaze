@@ -71,33 +71,39 @@ func TestRenderer_WelcomeAndHelp(t *testing.T) {
 	for _, expected := range []string{
 		"Bem-vindo ao UnoKamikaze",
 		"<b>Siga estes passos:</b>",
-		"<code>/newgame</code>",
-		"<code>/join</code>",
-		"<code>/start</code>",
-		"<code>@ExampleBot</code>",
+		"/newgame",
+		"/join",
+		"/start",
+		"@ExampleBot",
 		"<b>via @ExampleBot</b>",
 		"<b>Comandos do responsável pela partida:</b>",
-		"<code>/close</code>",
-		"<code>/open</code>",
-		"<code>/kill</code>",
-		"<code>/kick</code>",
+		"/close",
+		"/open",
+		"/kill",
+		"/kick",
 		"<b>Administradores do grupo:</b>",
-		"<code>/importranking</code>",
+		"/importranking",
 		"<b>Regras</b>",
 		"Empilhamento",
 		"Blefe do +4",
 		"Trocar cartas",
-		"<code>/help</code>",
+		"/help",
 	} {
 		if !strings.Contains(welcome, expected) {
 			t.Fatalf("welcome is missing %q: %s", expected, welcome)
 		}
+	}
+	if strings.Contains(welcome, "<code>") {
+		t.Fatalf("welcome wraps commands in <code>, making them non-clickable: %s", welcome)
 	}
 	if strings.Contains(welcome, "V2") || strings.Contains(welcome, "Golang") || strings.Contains(welcome, "desenvolvida em Go") {
 		t.Fatalf("welcome exposed implementation details: %s", welcome)
 	}
 
 	help := renderer.RenderHelp("ExampleBot")
+	if strings.Contains(help, "<code>/") {
+		t.Fatalf("help wraps commands in <code>, making them non-clickable: %s", help)
+	}
 	if strings.Count(help, "<blockquote>") != 2 || strings.Count(help, "</blockquote>") != 2 {
 		t.Fatalf("help blockquotes are malformed: %s", help)
 	}

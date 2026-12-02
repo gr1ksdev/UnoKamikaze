@@ -448,31 +448,31 @@ func (r *Renderer) RenderWelcome(botUsername string) string {
 	sb.WriteString("👋 <b>Bem-vindo ao UnoKamikaze!</b>\n\n")
 	sb.WriteString("<b>Siga estes passos:</b>\n<blockquote>")
 	sb.WriteString("1. Adicione este bot a um grupo.\n")
-	sb.WriteString(fmt.Sprintf("2. No grupo, crie uma partida com <code>%s</code> ou entre em uma partida em andamento com <code>%s</code>.\n", commandName(cmdNew), commandName(cmdJoin)))
-	sb.WriteString(fmt.Sprintf("3. Com pelo menos dois jogadores, inicie a partida com <code>%s</code>.\n", commandName(cmdStart)))
-	sb.WriteString(fmt.Sprintf("4. Toque em 🃏 <b>Suas cartas</b> na mensagem da partida, digite <code>%s</code> no campo de mensagem e aperte espaço, ou toque em <b>via %s</b> ao lado das mensagens. Você verá suas cartas (as cinzas não podem ser jogadas agora), opções extras como comprar e a opção <b>?</b> para ver o estado atual. Toque em uma opção para executar a ação.", mention, mention))
+	sb.WriteString(fmt.Sprintf("2. No grupo, crie uma partida com %s ou entre em uma partida em andamento com %s.\n", commandName(cmdNew), commandName(cmdJoin)))
+	sb.WriteString(fmt.Sprintf("3. Com pelo menos dois jogadores, inicie a partida com %s.\n", commandName(cmdStart)))
+	sb.WriteString(fmt.Sprintf("4. Toque em 🃏 <b>Suas cartas</b> na mensagem da partida, digite %s no campo de mensagem e aperte espaço, ou toque em <b>via %s</b> ao lado das mensagens. Você verá suas cartas (as cinzas não podem ser jogadas agora), opções extras como comprar e a opção <b>?</b> para ver o estado atual. Toque em uma opção para executar a ação.", mention, mention))
 	sb.WriteString("</blockquote>\n\n")
 
-	sb.WriteString(fmt.Sprintf("Jogadores podem entrar a qualquer momento, a menos que o lobby esteja fechado com <code>%s</code>. Para sair, use <code>%s</code>. Sem ação no prazo do turno (2 min por padrão), o turno é pulado automaticamente; <code>%s</code> também pode ser usado.\n\n",
+	sb.WriteString(fmt.Sprintf("Jogadores podem entrar a qualquer momento, a menos que o lobby esteja fechado com %s. Para sair, use %s. Sem ação no prazo do turno (2 min por padrão), o turno é pulado automaticamente; %s também pode ser usado.\n\n",
 		commandName(cmdClose), commandName(cmdLeave), commandName(cmdSkip)))
 
-	sb.WriteString(fmt.Sprintf("<b>Configurações do grupo:</b> <code>%s</code>\n", commandName(cmdConfig)))
-	sb.WriteString(fmt.Sprintf("<b>Duelos 1x1:</b> <code>%s</code> abre um duelo no grupo; <code>%s</code> mostra seu histórico global.\n\n",
+	sb.WriteString(fmt.Sprintf("<b>Configurações do grupo:</b> %s\n", commandName(cmdConfig)))
+	sb.WriteString(fmt.Sprintf("<b>Duelos 1x1:</b> %s abre um duelo no grupo; %s mostra seu histórico global.\n\n",
 		commandName(cmdX1New), commandName(cmdX1Hist)))
 
 	sb.WriteString("<b>Comandos do responsável pela partida:</b>\n<blockquote>")
-	sb.WriteString(fmt.Sprintf("<code>%s</code> — fecha o lobby\n", commandName(cmdClose)))
-	sb.WriteString(fmt.Sprintf("<code>%s</code> — reabre o lobby\n", commandName(cmdOpen)))
-	sb.WriteString(fmt.Sprintf("<code>%s</code> — encerra a partida\n", commandName(cmdKill)))
-	sb.WriteString(fmt.Sprintf("<code>%s</code> — expulsa um jogador (responda à mensagem dele)", commandName(cmdKick)))
+	sb.WriteString(fmt.Sprintf("%s — fecha o lobby\n", commandName(cmdClose)))
+	sb.WriteString(fmt.Sprintf("%s — reabre o lobby\n", commandName(cmdOpen)))
+	sb.WriteString(fmt.Sprintf("%s — encerra a partida\n", commandName(cmdKill)))
+	sb.WriteString(fmt.Sprintf("%s — expulsa um jogador (responda à mensagem dele)", commandName(cmdKick)))
 	sb.WriteString("</blockquote>\n\n")
 
 	sb.WriteString("<b>Administradores do grupo:</b>\n<blockquote>")
-	sb.WriteString(fmt.Sprintf("<code>%s</code> — importa um ranking mensal de uma lista antiga; responda à mensagem do ranking com o comando ou cole a lista depois dele. Pede confirmação antes de converter o grupo.", commandName(cmdImportRanking)))
+	sb.WriteString(fmt.Sprintf("%s — importa um ranking mensal de uma lista antiga; responda à mensagem do ranking com o comando ou cole a lista depois dele. Pede confirmação antes de converter o grupo.", commandName(cmdImportRanking)))
 	sb.WriteString("</blockquote>\n\n")
 
 	writeRulesBlock(&sb)
-	sb.WriteString("\n\nUse <code>/help</code> para a lista completa de comandos.")
+	sb.WriteString(fmt.Sprintf("\n\nUse %s para a lista completa de comandos.", commandName(cmdHelp)))
 	return sb.String()
 }
 
@@ -487,9 +487,9 @@ func writeRulesBlock(sb *strings.Builder) {
 	sb.WriteString("• <b>Blefe do +4:</b> o alvo pode contestar no menu. Se o autor tinha a cor ativa, ele compra a penalidade; se não tinha, quem contestou compra a penalidade + 2 cartas.\n")
 	sb.WriteString("• <b>🔀 Trocar cartas:</b> escolha um alvo (ou manter a mão) e uma cor. O alvo decide no menu: entregar a mão, bloquear com o 🚫 da cor escolhida (perde a próxima vez) ou deixar o prazo acabar — a troca acontece.\n")
 	sb.WriteString("• <b>UNO:</b> anunciado automaticamente quando alguém fica com 1 carta.\n")
-	sb.WriteString("• <b>Tempo:</b> sem ação no prazo, o turno é pulado; cada pulo reduz o cronômetro daquele jogador (piso de 15s). <code>/skip</code> do próprio jogador é livre; de terceiros, só após o prazo.\n")
+	sb.WriteString("• <b>Tempo:</b> sem ação no prazo, o turno é pulado; cada pulo reduz o cronômetro daquele jogador (piso de 15s). /skip do próprio jogador é livre; de terceiros, só após o prazo.\n")
 	sb.WriteString("• <b>Limites:</b> até 10 jogadores por partida e 1 partida ativa por grupo.\n")
-	sb.WriteString("• <b>Ranking:</b> mensal por grupo; <code>/settings</code> alterna entre Vitória e Colocação.")
+	sb.WriteString("• <b>Ranking:</b> mensal por grupo; /settings alterna entre Vitória e Colocação.")
 	sb.WriteString("</blockquote>")
 }
 
@@ -505,20 +505,20 @@ func (r *Renderer) RenderHelp(botUsername string) string {
 
 	sb.WriteString("Em grupos, mencionar o bot: ")
 	if botUsername != "" {
-		sb.WriteString(fmt.Sprintf("<code>/join@%s</code>. ", html.EscapeString(strings.TrimPrefix(botUsername, "@"))))
+		sb.WriteString(fmt.Sprintf("/join@%s. ", html.EscapeString(strings.TrimPrefix(botUsername, "@"))))
 	} else {
-		sb.WriteString("<code>/join@seubot</code>. ")
+		sb.WriteString("/join@seubot. ")
 	}
 	sb.WriteString("No privado, o sufixo é opcional.\n\n")
 
 	sb.WriteString("<b>Como jogar:</b> toque em 🃏 <b>Suas cartas</b> ou digite ")
 	if botUsername != "" {
-		sb.WriteString(fmt.Sprintf("<code>@%s</code>. ", html.EscapeString(strings.TrimPrefix(botUsername, "@"))))
+		sb.WriteString(fmt.Sprintf("@%s. ", html.EscapeString(strings.TrimPrefix(botUsername, "@"))))
 	} else {
-		sb.WriteString("<code>@seubot</code>. ")
+		sb.WriteString("@seubot. ")
 	}
 	sb.WriteString("Sua mão aparece no menu inline — cartas jogáveis em cor, as demais em cinza. ")
-	sb.WriteString("O grupo vê a jogada e <code>Vez de: Fulano</code>; use <code>/state</code> para o estado completo.\n\n")
+	sb.WriteString("O grupo vê a jogada e <code>Vez de: Fulano</code>; use /state para o estado completo.\n\n")
 
 	writeRulesBlock(&sb)
 	sb.WriteString("\n\n")
@@ -573,7 +573,7 @@ func renderGlobalStats(stats ranking.PlayerStats, includeGames bool) string {
 	sb.WriteString("</blockquote>\n\n")
 	sb.WriteString("Soma das partidas pontuadas em todos os grupos.")
 	if !includeGames {
-		sb.WriteString(" Não há posição global: o ranking é mensal por grupo — use <code>/ranking</code> para ver os seus.")
+		sb.WriteString(" Não há posição global: o ranking é mensal por grupo — use /ranking para ver os seus.")
 	}
 	return sb.String()
 }
