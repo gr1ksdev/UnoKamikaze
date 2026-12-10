@@ -74,14 +74,6 @@ func TestPlacementLastActionEffects(t *testing.T) {
 			if rank >= Wild {
 				color = NoColor
 			}
-			// Verify that under BotRules(), wild cannot be used as the final card.
-			if rank >= Wild {
-				botGame := scenario(t, BotRules(), [][]Card{{card(color, rank)}, {card(Blue, One)}, {card(Green, One)}}, card(Red, Five), nil)
-				_, err := botGame.Apply(Action{Type: PlayCard, PlayerID: 1, CardID: botGame.Snapshot().Players[0].Hand[0]})
-				if !errors.Is(err, ErrCardNotPlayable) {
-					t.Fatalf("expected ErrCardNotPlayable for wild finish under BotRules, got %v", err)
-				}
-			}
 			rules := Rules{EndPolicy: Placements, StackDrawTwo: true, StackWildDrawFour: true}
 			g := scenario(t, rules, [][]Card{{card(color, rank)}, {card(Blue, One)}, {card(Green, One)}}, card(Red, Five), nil)
 			apply(t, g, Action{Type: PlayCard, PlayerID: 1, CardID: g.Snapshot().Players[0].Hand[0]})
@@ -135,7 +127,6 @@ func TestPendingMembershipChanges(t *testing.T) {
 	g := scenario(t, BotRules(), [][]Card{{card(NoColor, WildDrawFour), card(Blue, One)}, {card(Green, One)}, {card(Yellow, One)}}, card(Red, Five), nil)
 	apply(t, g, Action{Type: PlayCard, PlayerID: 1, CardID: g.Snapshot().Players[0].Hand[0]})
 	s := g.Snapshot()
-	rejected(t, g, Action{Type: LeaveGame, PlayerID: 1, Revision: s.Revision}, ErrColorChoiceRequired)
 	rejected(t, g, Action{Type: ChooseColor, PlayerID: 2, Color: Red, Revision: s.Revision}, ErrNotYourTurn)
 	apply(t, g, Action{Type: JoinGame, PlayerID: 4})
 	if g.Snapshot().Pending.Target != 2 {
@@ -174,7 +165,8 @@ func TestDepartureAndCancellation(t *testing.T) {
 		})
 	}
 	// Cancelling a pending initial Wild must not require choosing a color.
-	g := scenario(t, ClassicRules(), [][]Card{{card(NoColor, Wild)}, {card(Blue, One)}}, card(Red, Five), nil)
+	// (With a spare card the Wild is not a finish, so ChoosingColor is pending.)
+	g := scenario(t, ClassicRules(), [][]Card{{card(NoColor, Wild), card(Red, One)}, {card(Blue, One)}}, card(Red, Five), nil)
 	apply(t, g, Action{Type: PlayCard, PlayerID: 1, CardID: g.Snapshot().Players[0].Hand[0]})
 	apply(t, g, Action{Type: CancelGame, PlayerID: 2})
 	if g.Snapshot().Pending != nil {
@@ -388,13 +380,8 @@ func TestTwoPlayerFinalCardLifecycle(t *testing.T) {
 					}
 					r := apply(t, g, Action{Type: PlayCard, PlayerID: 1, CardID: g.state.Players[0].Hand[0]})
 					wantEvents := []EventType{CardPlayed}
-					if rank >= Wild {
-						if g.state.Phase != ChoosingColor || g.state.CurrentPlayerID != 1 || len(g.state.Order) != 2 || len(g.state.Placements) != 0 || !reflect.DeepEqual(eventTypes(r), []EventType{CardPlayed, ColorChoiceRequired}) {
-							t.Fatalf("premature wild completion: %+v, %+v", g.Snapshot(), r)
-						}
-						r = apply(t, g, Action{Type: ChooseColor, PlayerID: 1, Color: Blue})
-						wantEvents = []EventType{ColorChosen}
-					}
+					// Two active players: a last-card wild finishes immediately,
+					// with no ChoosingColor round-trip.
 					penalty, counter := 0, 0
 					switch rank {
 					case Reverse, Skip:
@@ -470,8 +457,8 @@ func TestLastCardWithPendingStackPreservesTerminalRules(t *testing.T) {
 				r := apply(t, g, Action{Type: PlayCard, PlayerID: 1, CardID: g.state.Players[0].Hand[0]})
 				wantCounter := 8
 				if rank == WildDrawFour {
-					r = apply(t, g, Action{Type: ChooseColor, PlayerID: 1, Color: Blue})
-					wantCounter = 4 // Existing Caseiro +4 response replaces the counter.
+					// Two players: no colour choice, the +4 adds to the counter.
+					wantCounter = 10
 				}
 				if g.state.Phase != Finished || g.state.DrawCounter != wantCounter || len(g.state.Players[1].Hand) != 1 || hasEvent(r, TurnChanged, 2) || hasEvent(r, CardsDrawn, 2) {
 					t.Fatalf("terminal stack changed: %+v %+v", g.Snapshot(), r)

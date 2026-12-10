@@ -33,10 +33,12 @@ func BotRules() Rules {
 		NumberedStart:           true,
 		StackDrawTwo:            true,
 		StackWildDrawFour:       true,
-		NoWildFinish:            true,
+		NoWildFinish:            false,
 		NoWildOnWild:            true,
 		AllowWildDrawFourAlways: true,
-		FreePlayAfterDraw:       true,
+		// Official draw flow: after buying, only the drawn card may be played;
+		// if it is not playable the turn passes automatically.
+		FreePlayAfterDraw: false,
 	}
 }
 

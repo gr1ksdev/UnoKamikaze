@@ -82,7 +82,7 @@ func TestSwapHandsRejectsInvalidActionsWithoutMutation(t *testing.T) {
 	}
 	rejected(t, g, Action{Type: ChoosePlayer, PlayerID: 2, TargetID: 3, Revision: rev}, ErrNotYourTurn)
 	rejected(t, g, Action{Type: ChoosePlayer, PlayerID: 1, TargetID: 2, Revision: rev - 1}, ErrStaleRevision)
-	for _, kind := range []ActionType{DrawCard, PassTurn, SkipTurn, CallBluff, LeaveGame} {
+	for _, kind := range []ActionType{DrawCard, PassTurn, SkipTurn, CallBluff} {
 		rejected(t, g, Action{Type: kind, PlayerID: 1, Revision: rev}, ErrPlayerChoiceRequired)
 	}
 	if err := g.CanPlay(1, g.state.Players[0].Hand[0]); !errors.Is(err, ErrPlayerChoiceRequired) {

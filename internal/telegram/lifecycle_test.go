@@ -82,7 +82,9 @@ func readyToFinish(t *testing.T, svc *game.Service, chat game.ChatID, rules uno.
 			for _, cv := range pv.Hand {
 				if cv.Playable {
 					action.Type, action.CardID = uno.PlayCard, cv.Card.ID
-					if len(pv.Hand) == 1 && (cv.Card.Rank < uno.Wild || cv.Card.Rank == uno.SwapHands || !resolveWild) {
+					// Helper games are two-player: a last-card wild finishes
+					// immediately (no ChoosingColor), so it is a final action too.
+					if len(pv.Hand) == 1 {
 						return view, action
 					}
 					break

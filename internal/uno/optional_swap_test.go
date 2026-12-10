@@ -61,7 +61,7 @@ func TestOptionalSwapResolvesOnlyWithColor(t *testing.T) {
 						rejected(t, g, Action{Type: ChooseColor, PlayerID: 2, Color: color, Revision: selected.Revision}, ErrNotYourTurn)
 						rejected(t, g, Action{Type: ChooseColor, PlayerID: 1, Color: NoColor, Revision: selected.Revision}, ErrInvalidColor)
 						rejected(t, g, Action{Type: ChooseColor, PlayerID: 1, Color: color, Revision: pending.Revision}, ErrStaleRevision)
-						for _, kind := range []ActionType{PlayCard, DrawCard, PassTurn, SkipTurn, KeepHand, ChoosePlayer, LeaveGame} {
+						for _, kind := range []ActionType{PlayCard, DrawCard, PassTurn, SkipTurn, KeepHand, ChoosePlayer} {
 							rejected(t, g, Action{Type: kind, PlayerID: 1, Revision: selected.Revision}, ErrColorChoiceRequired)
 						}
 						resolution := apply(t, g, Action{Type: ChooseColor, PlayerID: 1, Color: color})

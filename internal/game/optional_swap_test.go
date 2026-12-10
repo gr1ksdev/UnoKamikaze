@@ -20,9 +20,15 @@ func swapPosition(t *testing.T, s *Service, last bool) PublicGameView {
 			state.Cards[i].Rank = uno.SwapHands
 		}
 	}
+	// Normalize the fixture regardless of where position() placed "extra":
+	// a spare card keeps the swap in ChoosingPlayer; without it, the swap is
+	// the last card and goes out immediately.
 	if last {
 		state.Players[0].Hand = []uno.CardID{"a"}
-		state.DrawPile = append(state.DrawPile, "extra")
+		state.DrawPile = []uno.CardID{"draw", "extra"}
+	} else {
+		state.Players[0].Hand = []uno.CardID{"a", "extra"}
+		state.DrawPile = []uno.CardID{"draw"}
 	}
 	engine, err := uno.Restore(state, func([]uno.CardID) {})
 	if err != nil {

@@ -779,18 +779,36 @@ func TestBotRulesStackWildDrawFour(t *testing.T) {
 	}
 }
 
-func TestV1NoWildFinish(t *testing.T) {
-	// Player 1 has 1 card: Wild. Under BotRules, playing it should fail with ErrCardNotPlayable.
+func TestWildFinishByPlayerCount(t *testing.T) {
+	// Two active players: a last-card Wild ends the match without a colour choice.
 	g := scenario(t, BotRules(), [][]Card{{card(NoColor, Wild)}, {card(Blue, One)}}, card(Red, Five), nil)
-	rejected(t, g, Action{Type: PlayCard, PlayerID: 1, CardID: g.Snapshot().Players[0].Hand[0]}, ErrCardNotPlayable)
+	r := apply(t, g, Action{Type: PlayCard, PlayerID: 1, CardID: g.Snapshot().Players[0].Hand[0]})
+	if s := g.Snapshot(); s.Phase != Finished || s.Pending != nil || hasEvent(r, ColorChoiceRequired, 1) || !hasEvent(r, PlayerWon, 1) {
+		t.Fatalf("two-player wild finish should be immediate: %+v, %+v", s, r)
+	}
 
-	// Player 1 has 1 card: WildDrawFour. Under BotRules, playing it should fail with ErrCardNotPlayable.
+	// Two active players: a last-card +4 finishes immediately and keeps the
+	// stacked counter (BotRules stacks, so no draw and no bluff window).
 	g4 := scenario(t, BotRules(), [][]Card{{card(NoColor, WildDrawFour)}, {card(Blue, One)}}, card(Red, Five), nil)
-	rejected(t, g4, Action{Type: PlayCard, PlayerID: 1, CardID: g4.Snapshot().Players[0].Hand[0]}, ErrCardNotPlayable)
+	r = apply(t, g4, Action{Type: PlayCard, PlayerID: 1, CardID: g4.Snapshot().Players[0].Hand[0]})
+	if s := g4.Snapshot(); s.Phase != Finished || s.DrawCounter != 4 || s.PendingBluff != nil || !hasEvent(r, PlayerWon, 1) {
+		t.Fatalf("two-player +4 finish: %+v, %+v", s, r)
+	}
+
+	// Three active players: the colour is still chosen before going out.
+	g3 := scenario(t, BotRules(), [][]Card{{card(NoColor, Wild)}, {card(Blue, One)}, {card(Red, One)}}, card(Red, Five), nil)
+	r = apply(t, g3, Action{Type: PlayCard, PlayerID: 1, CardID: g3.Snapshot().Players[0].Hand[0]})
+	if s := g3.Snapshot(); s.Phase != ChoosingColor || !hasEvent(r, ColorChoiceRequired, 1) {
+		t.Fatalf("three-player wild finish must choose a colour: %+v, %+v", s, r)
+	}
+	apply(t, g3, Action{Type: ChooseColor, PlayerID: 1, Color: Blue})
+	if s := g3.Snapshot(); s.Phase != TakingTurn || len(s.Placements) != 1 || s.Placements[0].PlayerID != 1 {
+		t.Fatalf("three-player wild finish did not record placement: %+v", s)
+	}
 
 	// Player 1 has 2 cards: Wild and Red Two. Playing Wild should succeed.
 	g2 := scenario(t, BotRules(), [][]Card{{card(NoColor, Wild), card(Red, Two)}, {card(Blue, One)}}, card(Red, Five), nil)
-	r := apply(t, g2, Action{Type: PlayCard, PlayerID: 1, CardID: g2.Snapshot().Players[0].Hand[0]})
+	r = apply(t, g2, Action{Type: PlayCard, PlayerID: 1, CardID: g2.Snapshot().Players[0].Hand[0]})
 	if !hasEvent(r, UnoAnnounced, 1) {
 		t.Fatal("expected UnoAnnounced event when down to 1 card")
 	}
@@ -833,7 +851,7 @@ func TestV1AllowWildDrawFourAlways(t *testing.T) {
 	}
 }
 
-func TestV1FreePlayAfterDraw(t *testing.T) {
+func TestVoluntaryDrawUnplayablePassesTurnAutomatically(t *testing.T) {
 	// Top card is Red Five.
 	// Player 1 has Blue Two and Green Three. Deck top is Yellow Four.
 	// None of Player 1's cards or the drawn card match.
@@ -841,44 +859,37 @@ func TestV1FreePlayAfterDraw(t *testing.T) {
 	deck := []Card{card(Yellow, Four), card(Blue, Nine)}
 	g := scenario(t, BotRules(), hands, card(Red, Five), deck)
 
-	// Player 1 draws 1 card.
+	// Player 1 draws 1 card. It is not playable, so the turn passes on its own
+	// (no manual PassTurn needed) and the drawn marker is cleared.
 	apply(t, g, Action{Type: DrawCard, PlayerID: 1})
 	s := g.Snapshot()
-
-	// Under V1 rules (FreePlayAfterDraw: true), turn does NOT automatically pass.
-	if s.CurrentPlayerID != 1 {
-		t.Fatalf("expected Player 1 to keep turn after voluntary draw, got %d", s.CurrentPlayerID)
-	}
-	if s.DrawnCardID == "" {
-		t.Fatal("expected DrawnCardID to be recorded")
-	}
-
-	// Player 1 decides to pass.
-	apply(t, g, Action{Type: PassTurn, PlayerID: 1})
-	s = g.Snapshot()
 	if s.CurrentPlayerID != 2 {
-		t.Fatalf("expected turn to advance to Player 2 after passing, got %d", s.CurrentPlayerID)
+		t.Fatalf("expected turn to advance to Player 2 after unplayable draw, got %d", s.CurrentPlayerID)
 	}
 	if s.DrawnCardID != "" {
-		t.Fatal("expected DrawnCardID to be cleared after passing")
+		t.Fatal("expected DrawnCardID to be cleared after automatic pass")
 	}
 }
 
-func TestV1PlayAnyCardAfterDraw(t *testing.T) {
+func TestVoluntaryDrawRestrictsPlayToDrawnCard(t *testing.T) {
 	// Top card is Red Five.
-	// Player 1 has Red Two (playable) and Blue Three. Deck top is Yellow Four (unplayable).
+	// Player 1 has Red Two (playable) and Blue Three. Deck top is Red Four (playable).
 	hands := [][]Card{{card(Red, Two), card(Blue, Three)}, {card(Blue, One)}}
-	deck := []Card{card(Yellow, Four), card(Blue, Nine)}
+	deck := []Card{card(Red, Four), card(Blue, Nine)}
 	g := scenario(t, BotRules(), hands, card(Red, Five), deck)
 	redTwoID := g.Snapshot().Players[0].Hand[0]
 
-	// Player 1 draws 1 card.
+	// Player 1 draws 1 card. It is playable, so the turn stays with Player 1.
 	apply(t, g, Action{Type: DrawCard, PlayerID: 1})
-
-	// Player 1 plays Red Two from hand (not the drawn card).
-	// Under V1 FreePlayAfterDraw, this is allowed!
-	apply(t, g, Action{Type: PlayCard, PlayerID: 1, CardID: redTwoID})
 	s := g.Snapshot()
+	if s.CurrentPlayerID != 1 || s.DrawnCardID == "" {
+		t.Fatalf("expected Player 1 to keep turn with a drawn marker: %+v", s)
+	}
+
+	// Only the drawn card may be played now; the older playable card is locked.
+	rejected(t, g, Action{Type: PlayCard, PlayerID: 1, CardID: redTwoID, Revision: s.Revision}, ErrCardNotPlayable)
+	apply(t, g, Action{Type: PlayCard, PlayerID: 1, CardID: s.DrawnCardID})
+	s = g.Snapshot()
 	if s.CurrentPlayerID != 2 {
 		t.Fatalf("expected turn to advance to Player 2 after playing card, got %d", s.CurrentPlayerID)
 	}

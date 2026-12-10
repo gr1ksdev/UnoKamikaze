@@ -196,12 +196,6 @@ func (g *Game) join(s *State, id PlayerID, events *[]Event) error {
 }
 
 func (g *Game) leave(s *State, id PlayerID, events *[]Event) error {
-	if s.Phase == ChoosingPlayer && s.CurrentPlayerID == id {
-		return ErrPlayerChoiceRequired
-	}
-	if s.Pending != nil && s.Pending.Actor == id {
-		return ErrColorChoiceRequired
-	}
 	p := s.player(id)
 	next := s.next(id, 1)
 	if len(p.Hand) > 0 {
@@ -212,6 +206,7 @@ func (g *Game) leave(s *State, id PlayerID, events *[]Event) error {
 	p.Hand = nil
 	p.Status = Left
 	s.Order = slices.Delete(s.Order, slices.Index(s.Order, id), slices.Index(s.Order, id)+1)
+	clearBankedSkip(s, id)
 	*events = append(*events, Event{Type: PlayerLeft, PlayerID: id})
 	if s.Phase == Lobby {
 		return nil
@@ -223,6 +218,30 @@ func (g *Game) leave(s *State, id PlayerID, events *[]Event) error {
 		finish(s, FinishedByDeparture, events)
 		return nil
 	}
+	// The pending decider left (or was kicked): cancel the unfinished choice
+	// instead of locking the game. Cards already discarded stay discarded;
+	// unresolved effects (+4 draw, swap transfer) do not happen.
+	if s.Phase == ChoosingPlayer && s.CurrentPlayerID == id {
+		s.Phase = TakingTurn
+		changeTurn(s, next, events)
+		return nil
+	}
+	if s.Pending != nil && s.Pending.Actor == id {
+		pending := *s.Pending
+		s.Pending = nil
+		if s.Phase != BlockingSwap {
+			// During ChoosingColor the active colour is still the previous
+			// one; keep it. An initial wild has none, so fall back to Red.
+			if pending.Initial {
+				s.ActiveColor = Red
+			} else {
+				s.ActiveColor = pending.PreviousColor
+			}
+		}
+		s.Phase = TakingTurn
+		changeTurn(s, next, events)
+		return nil
+	}
 	if s.Phase == BlockingSwap && s.Pending != nil && s.Pending.SwapTarget == id {
 		// The target left instead of deciding: cancel the transfer, keep the
 		// colour already chosen and resume the turn after the swapper.
@@ -230,9 +249,6 @@ func (g *Game) leave(s *State, id PlayerID, events *[]Event) error {
 		s.Pending = nil
 		s.ActiveColor = color
 		s.Phase = TakingTurn
-		if s.SkipNextFor == id {
-			s.SkipNextFor = 0
-		}
 		changeTurn(s, s.next(actor, 1), events)
 		return nil
 	}
@@ -611,6 +627,25 @@ func (g *Game) play(s *State, id CardID, events *[]Event) error {
 		*events = append(*events, Event{Type: UnoAnnounced, PlayerID: actor})
 	}
 	if card.Rank >= Wild {
+		// Going out with a wild in a two-active-player game ends the match, so
+		// the colour choice has no continuation to affect. Skip it and resolve
+		// the +4 terminal effect exactly as resolveChoice would, minus the
+		// bluff window (an empty hand cannot be bluffing).
+		if len(p.Hand) == 0 && len(s.Order) == 2 {
+			next := s.next(actor, 1)
+			if card.Rank == WildDrawFour {
+				if s.Rules.StackWildDrawFour || s.Rules.StackWildDrawFourOnTwo || s.Rules.StackDrawTwoOnWildFour {
+					s.DrawCounter += 4
+				} else {
+					if err := g.penalty(s, next, 4, events); err != nil {
+						return err
+					}
+					next = s.next(next, 1)
+				}
+			}
+			completePlay(s, actor, next, events)
+			return nil
+		}
 		count := 0
 		bluffing := false
 		challengeable := false
@@ -725,7 +760,7 @@ func (g *Game) blockSwap(s *State, a Action, events *[]Event) error {
 	victim.Hand = slices.Delete(victim.Hand, index, index+1)
 	s.DiscardPile = append(s.DiscardPile, cardID)
 	if len(victim.Hand) > 0 {
-		s.SkipNextFor = a.PlayerID
+		bankSkip(s, a.PlayerID)
 	}
 	s.ActiveColor = pending.ChosenColor
 	s.Pending = nil
@@ -798,9 +833,7 @@ func (g *Game) penalty(s *State, player PlayerID, count int, events *[]Event) er
 func completePlay(s *State, actor, next PlayerID, events *[]Event) {
 	p := s.player(actor)
 	if len(p.Hand) == 0 {
-		if s.SkipNextFor == actor {
-			s.SkipNextFor = 0
-		}
+		clearBankedSkip(s, actor)
 		fallback := s.next(actor, 1)
 		p.Status = WentOut
 		s.Placements = append(s.Placements, Placement{PlayerID: actor, Position: len(s.Placements) + 1, WentOut: true})
@@ -825,9 +858,21 @@ func recordLast(s *State) {
 	s.Placements = append(s.Placements, Placement{PlayerID: s.Order[0], Position: len(s.Placements) + 1})
 }
 
+// bankSkip records that player loses the next turn that would reach them.
+func bankSkip(s *State, id PlayerID) {
+	if !slices.Contains(s.SkipNextFor, id) {
+		s.SkipNextFor = append(s.SkipNextFor, id)
+	}
+}
+
+// clearBankedSkip drops any banked self-skip for id (departure, going out).
+func clearBankedSkip(s *State, id PlayerID) {
+	s.SkipNextFor = slices.DeleteFunc(s.SkipNextFor, func(p PlayerID) bool { return p == id })
+}
+
 func changeTurn(s *State, player PlayerID, events *[]Event) {
-	if s.SkipNextFor != 0 && player == s.SkipNextFor {
-		s.SkipNextFor = 0
+	for slices.Contains(s.SkipNextFor, player) {
+		clearBankedSkip(s, player)
 		*events = append(*events, Event{Type: PlayerSkipped, PlayerID: player, Reason: "block"})
 		player = s.next(player, 1)
 	}
@@ -843,7 +888,7 @@ func finish(s *State, reason FinishReason, events *[]Event) {
 	s.Pending = nil
 	s.PendingBluff = nil
 	s.DrawFourChallengeable = false
-	s.SkipNextFor = 0
+	s.SkipNextFor = nil
 	s.FinishReason = reason
 	*events = append(*events, Event{Type: GameFinished, Reason: reason})
 }

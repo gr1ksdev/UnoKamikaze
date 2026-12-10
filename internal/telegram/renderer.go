@@ -424,6 +424,16 @@ func (r *Renderer) RenderActionConfirmation(actorID uno.PlayerID, action uno.Act
 			}
 		}
 	}
+	// A voluntary buy whose card cannot be played passes the turn in the same
+	// action. Narrate that lightly without naming the drawn card.
+	if prefix == "" && action.Type == uno.DrawCard && !outcome.View.Closed && outcome.View.CurrentTurn != actorID {
+		for _, ev := range outcome.Events {
+			if ev.Type == uno.CardsDrawn && ev.Count == 1 {
+				prefix = fmt.Sprintf("⏭️ %s comprou e passou a vez.", r.PlayerLink(actorID, outcome.View))
+				break
+			}
+		}
+	}
 	if outcome.View.Closed || outcome.View.Phase == uno.Finished {
 		final := r.renderClosedState(outcome.View)
 		if prefix == "" {
@@ -431,11 +441,23 @@ func (r *Renderer) RenderActionConfirmation(actorID uno.PlayerID, action uno.Act
 		}
 		return prefix + "\n\n" + final
 	}
-	turn := r.RenderTurn(outcome.View)
-	if prefix == "" {
-		return turn
+	block := r.RenderTurn(outcome.View)
+	if outcome.View.DrawCounter > 0 {
+		word := "cartas"
+		if outcome.View.DrawCounter == 1 {
+			word = "carta"
+		}
+		accumulated := fmt.Sprintf("⚠️ Compra acumulada: %d %s", outcome.View.DrawCounter, word)
+		if block != "" {
+			block = accumulated + "\n" + block
+		} else {
+			block = accumulated
+		}
 	}
-	return prefix + "\n\n" + turn
+	if prefix == "" {
+		return block
+	}
+	return prefix + "\n\n" + block
 }
 
 func (r *Renderer) RenderWelcome(botUsername string) string {

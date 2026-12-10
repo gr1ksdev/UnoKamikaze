@@ -17,6 +17,23 @@ O empilhamento de `+4` sobre `+4` pendente vem do `BotRules()` e vale
 `+4` empilhado continua contestável por blefe. Fora de uma penalidade pendente,
 `NoWildOnWild` continua impedindo coringa sobre coringa.
 
+### Atualização — terminar com coringa (2026-11-30)
+
+Wild e +4 podem ser a última carta em todos os presets (`BotRules()` passou a
+`NoWildFinish=false`; `CaseiroRules()` herda, e `ClassicRules()` já permitia):
+
+- Com **3+ jogadores ativos**, a carta abre `ChoosingColor` como de costume; ao
+  resolver a cor, o autor sai em colocação e a partida continua.
+- Com **apenas 2 jogadores ativos**, a escolha de cor é pulada: a cor ativa
+  anterior é mantida, o efeito terminal do +4 segue o mesmo cálculo de
+  `resolveChoice` (contador quando há empilhamento; compra quando não há) e
+  `completePlay` encerra a partida. Não há janela de blefe — quem jogou a
+  última carta não tem cartas restantes que possam provar blefe.
+
+A contagem é a de assentos ativos no momento da jogada, congelada naquele
+instante; uma saída durante a escolha de cor não cancela o `Pending` já criado.
+`SwapHands` como última carta continua encerrando imediatamente, sem escolhas.
+
 ### Atualização — decisão da vítima na troca (2026-11-23)
 
 A troca de mãos não é mais resolvida inteiramente em `ChooseColor`. Com alvo
@@ -35,6 +52,14 @@ o timeout de turno; a saída da vítima cancela a transferência e retoma o turn
 após o autor. As revisões continuam estritas: jogar `r+1`, alvo/manter `r+2`,
 cor `r+3`, decisão `r+4`. Nenhum evento nem view pública revela as cartas da
 vítima durante a janela.
+
+Correções da auditoria (2026-11-30): `SkipNextFor` é uma lista — bloqueios de
+vítimas diferentes acumulam e são consumidos na ordem em que a vez as alcança;
+sair (ou ser expulso) com skip bancado limpa a entrada em vez de travar a
+saída. Quem está decidindo em `ChoosingPlayer`, `ChoosingColor` ou
+`BlockingSwap` também pode sair/ser expulso: a escolha pendente é cancelada
+(sem transferência nem penalidade do +4 ainda não resolvida), a cor anterior
+é mantida e a vez passa ao próximo jogador.
 
 ## Atualização — apresentação e empilhamento Caseiro (2026-09-25)
 
@@ -64,8 +89,8 @@ registram o contrato inicial e não substituem as regras atuais dos modos do bot
   `ColorChoice.SwapHands` identifica o efeito; `SwapTarget == 0` representa manter.
 - Como **última carta**, encerra o jogador imediatamente pelo fluxo normal de
   colocações. Não abre escolhas, não troca nem transfere mão vazia. Se a partida
-  continuar, mantém a cor anterior. É exceção específica a `NoWildFinish`;
-  Wild/+4 e Clássico não mudam.
+  continuar, mantém a cor anterior. (Desde 2026-11-30, Wild/+4 também podem
+  terminar a partida — ver "terminar com coringa" acima.)
 - Continua proibida sobre coringa (incluindo outra troca), sob penalidades e como
   carta inicial da mesa. Continua exclusiva do Caseiro na configuração do bot.
 - UNO é anunciado ao resolver a cor: para ambos que ficarem com uma carta na troca,

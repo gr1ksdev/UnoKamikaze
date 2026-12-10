@@ -71,9 +71,10 @@ type State struct {
 	Pending               *ColorChoice
 	PendingBluff          *BluffInfo
 	DrawFourChallengeable bool
-	// SkipNextFor banks the self-skip paid by a player who blocked a swap.
-	// It is consumed the next time the turn would reach that player.
-	SkipNextFor  PlayerID
+	// SkipNextFor banks the self-skips paid by players who blocked a swap,
+	// one entry per blocker. Each is consumed the next time the turn would
+	// reach that player.
+	SkipNextFor  []PlayerID
 	Placements   []Placement
 	FinishReason FinishReason
 }
@@ -87,6 +88,7 @@ func (s State) clone() State {
 		s.Players[i].Hand = slices.Clone(s.Players[i].Hand)
 	}
 	s.Order = slices.Clone(s.Order)
+	s.SkipNextFor = slices.Clone(s.SkipNextFor)
 	s.Placements = slices.Clone(s.Placements)
 	if s.Pending != nil {
 		pending := *s.Pending
@@ -275,8 +277,14 @@ func (s State) Validate() error {
 	if (s.Phase == ChoosingColor || s.Phase == BlockingSwap) != (s.Pending != nil) {
 		return bad("pending color phase")
 	}
-	if s.SkipNextFor != 0 && !slices.Contains(s.Order, s.SkipNextFor) {
-		return bad("banked skip seat")
+	{
+		seenSkip := make(map[PlayerID]bool, len(s.SkipNextFor))
+		for _, id := range s.SkipNextFor {
+			if id <= 0 || seenSkip[id] || !slices.Contains(s.Order, id) {
+				return bad("banked skip seat")
+			}
+			seenSkip[id] = true
+		}
 	}
 	if p := s.Pending; p != nil {
 		if p.Actor != s.CurrentPlayerID || !order[p.Actor] || !order[p.Target] || p.Target != s.next(p.Actor, 1) {

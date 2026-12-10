@@ -167,3 +167,58 @@ func TestGameplayChoicesMentionsEscapingAndPlacements(t *testing.T) {
 		t.Fatal(text)
 	}
 }
+
+func TestConfirmationNarratesDrawSkipAndAccumulatedPenalty(t *testing.T) {
+	r, v := polishFixture()
+
+	// Voluntary buy of an unplayable card: the turn already moved in the same
+	// action, so the narrator describes the pass without naming the card.
+	v.CurrentTurn = 33
+	v.DrawCounter = 0
+	out := game.Outcome{View: v, Events: []uno.Event{
+		{Type: uno.CardsDrawn, PlayerID: 22, Count: 1},
+		{Type: uno.TurnChanged, PlayerID: 33},
+	}}
+	text := plainGameplay(r.RenderActionConfirmation(22, uno.Action{Type: uno.DrawCard}, out))
+	requireGameplay(t, text, "⏭️ Mezi comprou e passou a vez.", "Vez de: Jeesttin")
+	if strings.Contains(text, "Compra acumulada") {
+		t.Fatalf("accumulated line leaked into a plain buy: %s", text)
+	}
+
+	// Playable drawn card retained the turn: no pass narration.
+	v.CurrentTurn = 22
+	out.View = v
+	out.Events = []uno.Event{{Type: uno.CardsDrawn, PlayerID: 22, Count: 1}}
+	text = plainGameplay(r.RenderActionConfirmation(22, uno.Action{Type: uno.DrawCard}, out))
+	requireGameplay(t, text, "Vez de: Mezi")
+	if strings.Contains(text, "passou a vez") {
+		t.Fatalf("retained draw was narrated as a pass: %s", text)
+	}
+
+	// Paying a stack draws many cards at once: not the voluntary pass line.
+	v.CurrentTurn = 33
+	out.View = v
+	out.Events = []uno.Event{
+		{Type: uno.CardsDrawn, PlayerID: 22, Count: 6},
+		{Type: uno.TurnChanged, PlayerID: 33},
+	}
+	text = plainGameplay(r.RenderActionConfirmation(22, uno.Action{Type: uno.DrawCard}, out))
+	requireGameplay(t, text, "Vez de: Jeesttin")
+	if strings.Contains(text, "passou a vez") {
+		t.Fatalf("stack payment narrated as voluntary pass: %s", text)
+	}
+
+	// A pending stack is stated right above the turn line.
+	v.CurrentTurn = 22
+	v.DrawCounter = 8
+	text = plainGameplay(r.RenderActionConfirmation(11, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v}))
+	requireGameplay(t, text, "⚠️ Compra acumulada: 8 cartas\nVez de: Mezi")
+
+	// A finished game never carries the accumulated line.
+	v.Closed = true
+	v.Phase = uno.Finished
+	text = plainGameplay(r.RenderActionConfirmation(11, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v}))
+	if strings.Contains(text, "Compra acumulada") {
+		t.Fatalf("accumulated line leaked into final state: %s", text)
+	}
+}
