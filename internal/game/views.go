@@ -58,13 +58,17 @@ type PublicGameView struct {
 	BlockTurnID     uno.PlayerID
 	BlockColor      uno.Color
 	SwapPending     bool
-	DrawCounter     int
-	Players         []PublicPlayer
-	Order           []uno.PlayerID
-	Placements      []uno.Placement
-	Closed          bool
-	CloseReason     CloseReason
-	CanCallBluff    bool
+	// DrawCounter is the total penalty currently owed. While a stacked
+	// WildDrawFour waits for its colour choice it already includes that
+	// card's pending draw (see publicView); the engine counter reaches the
+	// same total only when the colour is resolved.
+	DrawCounter  int
+	Players      []PublicPlayer
+	Order        []uno.PlayerID
+	Placements   []uno.Placement
+	Closed       bool
+	CloseReason  CloseReason
+	CanCallBluff bool
 }
 
 type CardView struct {
@@ -108,12 +112,25 @@ func (v PublicGameView) summary() GameSummary {
 }
 
 func publicView(entry *managedGame, state uno.State) PublicGameView {
+	// A played WildDrawFour does not enter the engine counter until its
+	// colour is chosen (resolveChoice is where stacking is applied), so a
+	// stacked +4 would otherwise keep showing the previous counter (e.g. 2
+	// instead of 6) for the whole ChoosingColor window. Mirror that
+	// deferred addition here, but only under rules that resolve the pending
+	// draw into the counter; non-stacking rules pay it immediately instead.
+	// Deriving it from Pending keeps the cancellation on leave automatic:
+	// once the choice is cancelled, the pending draw is gone again.
+	drawCounter := state.DrawCounter
+	if pending := state.Pending; pending != nil && pending.DrawCount > 0 &&
+		(state.Rules.StackWildDrawFour || state.Rules.StackWildDrawFourOnTwo || state.Rules.StackDrawTwoOnWildFour) {
+		drawCounter += pending.DrawCount
+	}
 	v := PublicGameView{Events: slices.Clone(entry.events), Kind: entry.kind, TurnStarted: entry.turnStarted, GroupConfig: entry.groupConfig,
 		GameID: state.ID, ChatID: entry.chatID, ChatName: entry.chatName,
 		CreatorID: entry.creatorID, OwnerID: entry.ownerID, Locked: entry.locked, Revision: state.Revision,
 		Phase: state.Phase, Rules: state.Rules, CurrentTurn: state.CurrentPlayerID,
 		Direction: state.Direction, ActiveColor: state.ActiveColor,
-		DrawCounter: state.DrawCounter,
+		DrawCounter: drawCounter,
 		Order:       slices.Clone(state.Order), Placements: slices.Clone(state.Placements),
 		Closed: state.Phase == uno.Finished, CloseReason: CloseReason(state.FinishReason),
 		Players: make([]PublicPlayer, 0, len(state.Players)),

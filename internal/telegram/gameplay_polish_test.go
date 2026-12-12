@@ -214,6 +214,19 @@ func TestConfirmationNarratesDrawSkipAndAccumulatedPenalty(t *testing.T) {
 	text = plainGameplay(r.RenderActionConfirmation(11, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v}))
 	requireGameplay(t, text, "⚠️ Compra acumulada: 8 cartas\nVez de: Mezi")
 
+	// While a stacked +4 still waits for its colour choice, the view carries
+	// the effective total (engine 2 + pending 4), so the confirmation after
+	// playing it must already announce 6, directed at the colour chooser.
+	v.Phase = uno.ChoosingColor
+	v.ColorChooserID = 22
+	v.DrawCounter = 6
+	text = plainGameplay(r.RenderActionConfirmation(11, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v}))
+	requireGameplay(t, text, "⚠️ Compra acumulada: 6 cartas\nVez de: Mezi")
+	if strings.Contains(text, "Compra acumulada: 2 cartas") {
+		t.Fatalf("stale pre-stack counter leaked into colour choice: %s", text)
+	}
+	v.Phase = uno.TakingTurn
+
 	// A finished game never carries the accumulated line.
 	v.Closed = true
 	v.Phase = uno.Finished
