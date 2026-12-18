@@ -440,7 +440,7 @@ func TestRenderer_RenderGroupConfig(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := r.RenderGroupConfig(groups.Config{ChatID: 42, RankingSystem: tc.system})
+			got := r.RenderGroupConfig(groups.Config{ChatID: 42, RankingSystem: tc.system}, true)
 
 			if !strings.Contains(got, "⚙️ <b>Configuração do Grupo</b>") {
 				t.Fatalf("missing title in: %s", got)
@@ -461,11 +461,11 @@ func TestRenderer_RenderGroupConfig(t *testing.T) {
 				t.Fatalf("privacy resurfaced in: %s", got)
 			}
 
-			if count := strings.Count(got, "<blockquote>"); count != 1 {
-				t.Fatalf("expected 1 <blockquote> tag, got %d in: %s", count, got)
+			if count := strings.Count(got, "<blockquote>"); count != 2 {
+				t.Fatalf("expected 2 <blockquote> tags, got %d in: %s", count, got)
 			}
-			if count := strings.Count(got, "</blockquote>"); count != 1 {
-				t.Fatalf("expected 1 </blockquote> tag, got %d in: %s", count, got)
+			if count := strings.Count(got, "</blockquote>"); count != 2 {
+				t.Fatalf("expected 2 </blockquote> tags, got %d in: %s", count, got)
 			}
 		})
 	}

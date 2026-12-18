@@ -12,7 +12,8 @@ tudo acontece dentro do Telegram, com a mão privada no menu inline e o estado
 público no chat do grupo.
 
 - **Um único modo de jogo — Caseiro.** A carta 🔀 Trocar cartas faz parte do
-  baralho (109 cartas). Não há escolha de modo.
+  baralho (109 cartas) e pode ser desligada por grupo ou globalmente
+  (108 cartas). Não há escolha de modo.
 - **Ranking que conta colocação e pontos.** Duas políticas de pontuação
   (`Vitória` e `Colocação`) e um ranking mensal por grupo, com desempate por
   melhor colocação, conclusão mais recente e UserID.
@@ -54,6 +55,7 @@ inicialização, com advisory lock transacional fail-closed.
 | `SKIP_TIME_PENALTY` | Tempo perdido pelo jogador a cada pulo; padrão `20s` |
 | `MIN_TURN_TIME` | Piso do cronômetro (automático e `/skip`); padrão `15s` |
 | `WEB_ADDR` | Endereço HTTP das sondas e do webhook; padrão `:8080` |
+| `OWNER_ID` | Opcional: ID numérico do dono; habilita o `/swap` no privado |
 | `MINIAPP_SECRET` | Exatamente 32 bytes em Base64; gere com `openssl rand -base64 32` |
 | `WEBHOOK_URL` | Somente no modo webhook: URL pública HTTPS com caminho dedicado |
 
@@ -84,7 +86,8 @@ português.
 | `/skip` | Qualquer participante pode pedir; terceiros só após o prazo do jogador da vez |
 | `/kick` | Expulsa um jogador; responda à mensagem dele |
 | `/kill` | Cancela a partida (responsável, criador ou admin) |
-| `/settings` | Configura o sistema de ranking do grupo |
+| `/settings` | Configura ranking e a carta 🔀 do grupo |
+| `/swap` | Só o dono (`OWNER_ID`), no privado: padrão global da carta 🔀 |
 | `/importranking` | Importa um ranking mensal de uma lista antiga para o grupo (admin; pede confirmação) |
 | `/reset` | Recupera o grupo e limpa partida e histórico |
 | `/x1new` | Abre um duelo 1x1 no grupo (entrada e início por botões) |
@@ -118,6 +121,14 @@ grupo vê `🎨 Escolhendo a cor...` e a vez do escolhedor. Depois da cor, a
 - As demais cartas da mão aparecem em cinza (não acionáveis).
 
 Se a vítima não decidir, a troca acontece automaticamente ao fim do prazo.
+
+A carta pode ser **desligada**: no `/settings` do grupo (administradores ou
+quem adicionou o bot) ela fica em **Herdar** (padrão), **Ligada** ou
+**Desligada**; o padrão global é controlado pelo dono do bot com `/swap` no
+privado (requer `OWNER_ID` no `.env`; sem ele, o comando não responde a
+ninguém). Grupo com escolha explícita foge do global. A mudança vale da
+**próxima partida** em diante — partida em andamento não muda — e o duelo
+1x1 segue a configuração do grupo onde acontece.
 A janela de decisão é silenciosa quanto às cartas da vítima: o grupo nunca é
 informado sobre quais cartas ela tem. Nenhuma mensagem da janela cita a carta
 de bloqueio; o 🚫 só aparece quando a vítima decide jogá-lo.
@@ -165,7 +176,7 @@ melhor colocação na última partida elegível do mês, depois pela conclusão 
 recente e, por estabilidade, pelo UserID.
 
 `/settings` (administradores ou quem adicionou o bot) alterna a política de
-ranking do grupo. A troca de sistema de ranking é recusada quando o grupo já
+ranking do grupo e a carta 🔀 (herdar do global, ligada ou desligada). A troca de sistema de ranking é recusada quando o grupo já
 tem pontuações no sistema anterior.
 
 ---

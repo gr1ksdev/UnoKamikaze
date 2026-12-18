@@ -43,7 +43,7 @@ removidos, e a imagem Docker deixou de ter runtime Node.
 | Polling | IMPLEMENTED + HOMOLOGATED | transporte com mocks | Telegram real | `timeout=30` |
 | Docker V2 | IMPLEMENTED BUT NOT HOMOLOGATED | build no CI | operação não certificada | multi-arch sem Node |
 | GHCR | IMPLEMENTED + HOMOLOGATED | workflow aprovado | publicação confirmada | `latest` e `sha-<commit>` |
-| Recuperação / reset | IMPLEMENTED + HOMOLOGATED | autorização, isolamento, filas | Telegram real | fila dedicada |
+| Recuperação / reset | IMPLEMENTED + HOMOLOGATED | autorização, isolamento, filas | Telegram real | lane nova por chat |
 | Privacidade da mão | IMPLEMENTED + HOMOLOGATED | views, tokens | Telegram real | `PlayerView` só do solicitante |
 | Política de menções | IMPLEMENTED | renderer | aceitação visual pendente | BotID por padrão |
 

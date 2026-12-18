@@ -135,22 +135,22 @@ mencionado.
 O comando `/reset` existe para recuperar um grupo quando uma chamada anterior
 ficou lenta, bloqueada ou deixou estado inconsistente. Ele percorre uma fila de
 recuperação própria, com dois workers e capacidade limitada, portanto não depende
-de espaço na fila normal particionada por `ChatID`.
+de espaço na lane normal do chat.
 
 Antes de alterar o estado, o adapter autentica o remetente. O responsável pela
 partida ativa pode executar o comando diretamente. Outros usuários precisam ser
 confirmados pela API do Telegram como criador ou administrador do grupo. Mensagens
 privadas, tópicos de fórum e remetentes anônimos são recusados explicitamente.
 
-Após a autorização, o dispatcher cancela o contexto da geração anterior daquele
-chat e incrementa sua geração. Tarefas antigas que ainda estejam nas filas são
-descartadas antes da execução. Uma fila dedicada e limpa passa a atender o grupo,
-permitindo `/newgame` imediatamente mesmo se o shard antigo continuar ocupado. O
-serviço remove a partida ativa, os índices de participantes e todo histórico do
+Após a autorização, o dispatcher aposenta a lane daquele chat: cancela o
+contexto dela e marca suas tarefas enfileiradas para descarte antes da
+execução. A próxima tarefa cria uma lane nova e limpa para o grupo,
+permitindo `/newgame` imediatamente mesmo se uma tarefa antiga continuar
+presa ignorando o cancelamento. O serviço remove a partida ativa, os índices de participantes e todo histórico do
 chat; o TokenStore invalida os tokens de cada partida removida. Outros chats não
 são interrompidos.
 
-Cada worker possui uma barreira de recuperação de panic com log do tipo do worker,
+Cada tarefa possui uma barreira de recuperação de panic com log do tipo da tarefa,
 chat e stack trace. Payloads, mãos, tokens e segredos não são incluídos nesse log.
 Cancelamento cooperativo não encerra à força código externo que ignore `context`,
 mas isola esse trabalho da nova geração e impede que ele volte a alterar o estado
@@ -268,9 +268,9 @@ O UnoKamikaze V2 é executado via `./cmd/bot` e consome diretamente a camada de 
                                                  |
                        +-------------------------+-------------------------+
                        |                                                   |
-                       v (8 filas particionadas por ChatID)                v (Fila com 4 workers)
+                       v (lane serial por ChatID, sob demanda)          v (paralelo, teto alto)
             +----------+----------+                               +--------+---------+
-            |    Chat Workers     |                               |  Inline Workers  |
+            |   Lanes por chat    |                               |   Inline paralelo|
             +----------+----------+                               +--------+---------+
                        |                                                   |
        +---------------+---------------+                                   |
@@ -328,16 +328,17 @@ O UnoKamikaze V2 é executado via `./cmd/bot` e consome diretamente a camada de 
     inicia a partida nos grupos.
   - `/help` lista os comandos em blockquote com nomes ingleses e textos em
     português, e registra a origem brasileira baseada no `@unopybot`.
-- **Particionamento por ChatID**:
-  - 8 workers com canais de capacidade 128 dedicados às mensagens, comandos e confirmações de ações agrupados pelo `ChatID`.
-  - Garante ordem estrita de execução para a mesma partida, eliminando condições de corrida entre comandos e jogadas.
-  - Cada tarefa de chat tem timeout de 20s; chats diferentes podem ser processados em paralelo, e vários grupos podem manter partidas simultâneas no mesmo processo.
+- **Lane serial por ChatID**:
+  - Cada chat tem sua própria lane FIFO, criada sob demanda pela primeira tarefa e removida quando fica ociosa; não há partição fixa nem worker compartilhado entre grupos.
+  - Garante ordem estrita de execução para a mesma partida, eliminando condições de corrida entre comandos e jogadas, sem um grupo esperar atrás de outro.
+  - Chats diferentes executam em paralelo até um teto global generoso de 128 tarefas simultâneas; a vaga só é ocupada quando a tarefa chega à frente da lane, então esperar na fila não consome capacidade. A admissão total é limitada a 8192 tarefas de chat no sistema e a 128 tarefas esperando por chat.
+  - Cada tarefa de chat tem timeout de 20s contado do início da execução.
 - **Recuperação por ChatID**:
   - `/reset` entra por uma fila independente com 2 workers e capacidade 32.
-  - Cada reset troca a geração e o contexto do chat; trabalhos antigos são descartados e comandos novos seguem por uma fila limpa dedicada àquele grupo.
-- **Inline Workers**:
-  - 4 workers dedicados a responder consultas inline através de uma fila com capacidade 128.
-  - Não bloqueiam nem são bloqueados por requisições de rede no chat de grupo.
+  - Cada reset aposenta a lane e o contexto do chat; trabalhos antigos enfileirados são descartados e comandos novos seguem por uma lane limpa, sem esperar tarefa antiga presa.
+- **Inline**:
+  - Consultas inline não têm chat para serializar e respondem em paralelo, até 256 ao mesmo tempo, com admissão total limitada a 1024 e timeout de 10s por consulta (espera e execução); consulta que estoura o prazo esperando vaga é descartada em vez de responder atrasada.
+  - Não bloqueiam nem são bloqueadas por requisições de rede no chat de grupo. A jogada escolhida (`ChosenInlineResult`) entra na lane do chat do jogo, como os demais comandos.
 - **Backpressure**:
   - Filas limitadas rejeitam trabalho de forma segura sob sobrecarga sem corromper o estado do jogo.
   - Em webhook, a rejeição vira `503` e o Telegram reenvia o update; em polling, a tarefa descartada não é reenviada.

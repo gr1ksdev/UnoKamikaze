@@ -24,6 +24,9 @@ func (r *configRepo) GetOrCreateGroupConfig(context.Context, int64) (groups.Conf
 func (r *configRepo) SetRankingSystem(context.Context, int64, groups.RankingSystem) (groups.Config, error) {
 	panic("unexpected SetRankingSystem call")
 }
+func (r *configRepo) SetSwapHands(context.Context, int64, groups.SwapHandsSetting) (groups.Config, error) {
+	panic("unexpected SetSwapHands call")
+}
 func (r *configRepo) SetInstalledBy(context.Context, int64, int64) (groups.Config, error) {
 	panic("unexpected SetInstalledBy call")
 }

@@ -17,11 +17,14 @@ type mockGroupRepo struct {
 	mu                   sync.Mutex
 	configs              map[int64]groups.Config
 	conflictOnRankChange bool
+	globalSwapOn         bool
+	globalErr            error
 }
 
 func newMockGroupRepo() *mockGroupRepo {
 	return &mockGroupRepo{
-		configs: make(map[int64]groups.Config),
+		configs:      make(map[int64]groups.Config),
+		globalSwapOn: true,
 	}
 }
 
@@ -52,6 +55,37 @@ func (m *mockGroupRepo) SetRankingSystem(ctx context.Context, chatID int64, syst
 	}
 	m.configs[chatID] = c
 	return c, nil
+}
+
+func (m *mockGroupRepo) SetSwapHands(ctx context.Context, chatID int64, setting groups.SwapHandsSetting) (groups.Config, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.configs[chatID]
+	if !ok {
+		c = groups.Defaults(chatID)
+	}
+	if c.SwapHands != setting {
+		c.SwapHands = setting
+		c.Revision++
+	}
+	m.configs[chatID] = c
+	return c, nil
+}
+
+func (m *mockGroupRepo) GetGlobalSwapHands(context.Context) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.globalSwapOn, m.globalErr
+}
+
+func (m *mockGroupRepo) SetGlobalSwapHands(_ context.Context, enabled bool) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.globalErr != nil {
+		return m.globalSwapOn, m.globalErr
+	}
+	m.globalSwapOn = enabled
+	return enabled, nil
 }
 
 func (m *mockGroupRepo) SetInstalledBy(ctx context.Context, chatID int64, installerID int64) (groups.Config, error) {
@@ -280,8 +314,8 @@ func TestConfig_AdminCanOpenAndModify(t *testing.T) {
 		t.Fatalf("unexpected message text: %s", lastMsg.Text)
 	}
 	markup, ok := lastMsg.ReplyMarkup.(*telego.InlineKeyboardMarkup)
-	if !ok || markup == nil || len(markup.InlineKeyboard) != 1 {
-		t.Fatalf("expected 1 row of config buttons, got %+v", lastMsg.ReplyMarkup)
+	if !ok || markup == nil || len(markup.InlineKeyboard) != 2 {
+		t.Fatalf("expected 2 rows of config buttons, got %+v", lastMsg.ReplyMarkup)
 	}
 
 	// Admin clicks Legacy ranking button
@@ -773,8 +807,8 @@ func TestConfig_WelcomeButtonOpensConfig(t *testing.T) {
 	if !strings.Contains(edited.Text, "Configuração do Grupo") {
 		t.Fatalf("expected config text in edited message, got: %s", edited.Text)
 	}
-	if edited.ReplyMarkup == nil || len(edited.ReplyMarkup.InlineKeyboard) != 1 {
-		t.Fatalf("expected 1 row of config buttons, got %+v", edited.ReplyMarkup)
+	if edited.ReplyMarkup == nil || len(edited.ReplyMarkup.InlineKeyboard) != 2 {
+		t.Fatalf("expected 2 rows of config buttons, got %+v", edited.ReplyMarkup)
 	}
 }
 
@@ -970,8 +1004,8 @@ func TestConfig_DynamicCallbackUpdates(t *testing.T) {
 	if strings.Contains(initialMsg.Text, "🏆 Colocação") {
 		t.Fatalf("unexpected Updated in initial message: %s", initialMsg.Text)
 	}
-	if strings.Count(initialMsg.Text, "<blockquote>") != 1 {
-		t.Fatalf("expected 1 blockquote, got %d", strings.Count(initialMsg.Text, "<blockquote>"))
+	if strings.Count(initialMsg.Text, "<blockquote>") != 2 {
+		t.Fatalf("expected 2 blockquotes, got %d", strings.Count(initialMsg.Text, "<blockquote>"))
 	}
 
 	// Verify config was not altered merely by opening /settings
@@ -1008,12 +1042,12 @@ func TestConfig_DynamicCallbackUpdates(t *testing.T) {
 	if strings.Contains(editedAfterRank.Text, "🏆 Vitória") {
 		t.Fatalf("old Legacy summary did not disappear after rank change: %s", editedAfterRank.Text)
 	}
-	if strings.Count(editedAfterRank.Text, "<blockquote>") != 1 {
-		t.Fatalf("expected 1 blockquote in edited message, got %d", strings.Count(editedAfterRank.Text, "<blockquote>"))
+	if strings.Count(editedAfterRank.Text, "<blockquote>") != 2 {
+		t.Fatalf("expected 2 blockquotes in edited message, got %d", strings.Count(editedAfterRank.Text, "<blockquote>"))
 	}
 
 	// Buttons preserved
-	if editedAfterRank.ReplyMarkup == nil || len(editedAfterRank.ReplyMarkup.InlineKeyboard) != 1 {
-		t.Fatalf("expected 1 row of buttons, got %+v", editedAfterRank.ReplyMarkup)
+	if editedAfterRank.ReplyMarkup == nil || len(editedAfterRank.ReplyMarkup.InlineKeyboard) != 2 {
+		t.Fatalf("expected 2 rows of buttons, got %+v", editedAfterRank.ReplyMarkup)
 	}
 }

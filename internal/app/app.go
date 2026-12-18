@@ -81,6 +81,7 @@ func Run(ctx context.Context, cfg *config.Config, logger *slog.Logger) error {
 	// Constructing the bot starts its dispatcher, only after migrations.
 	bot := telegram.New(client, svc, telegram.NewTokenStore(config.InlineTokenLimit, config.InlineTokenUserLimit, time.Now, nil), telegram.NewRenderer(nil), config.InlineTokenTTL, logger)
 	bot.SetGroupConfigs(store)
+	bot.SetOwnerID(cfg.OwnerID)
 	bot.SetKnownUsers(store)
 	bot.SetAvatarFetcher(telegram.NewAvatarFetcher(client, nil))
 	bot.SetResultRepository(store)

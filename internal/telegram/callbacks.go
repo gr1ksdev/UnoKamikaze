@@ -26,6 +26,8 @@ type CallbackHandler struct {
 	x1Tracker      *x1Tracker
 	logger         *slog.Logger
 	groupsService  *groups.Service
+	globalSettings groups.GlobalRepository
+	ownerID        int64
 	knownUsers     groups.UserRepository
 	rankingImports rankingimport.Repository
 	observedCache  *observedUserCache
@@ -94,6 +96,8 @@ func (h *CallbackHandler) HandleCallback(ctx context.Context, cq *telego.Callbac
 		h.handleX1Play(ctx, cq, strings.TrimPrefix(data, "x1play_"))
 	case strings.HasPrefix(data, "cfg_"):
 		h.handleConfigCallback(ctx, cq, data)
+	case strings.HasPrefix(data, "gswap_"):
+		h.handleGlobalSwapCallback(ctx, cq, data)
 	case strings.HasPrefix(data, "imp_"):
 		h.handleImportCallback(ctx, cq, data)
 	case strings.HasPrefix(data, "view_"):
@@ -204,6 +208,59 @@ func (h *CallbackHandler) handleRefreshState(ctx context.Context, cq *telego.Cal
 	})
 }
 
+// handleGlobalSwapCallback applies the owner-only /swap buttons. Anyone
+// else pressing a forwarded or stale button gets a plain refusal and no
+// state changes.
+func (h *CallbackHandler) handleGlobalSwapCallback(ctx context.Context, cq *telego.CallbackQuery, data string) {
+	answer := func(text string, alert bool) {
+		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
+			CallbackQueryID: cq.ID,
+			Text:            text,
+			ShowAlert:       alert,
+		})
+	}
+	if cq == nil || cq.Message == nil || cq.From.ID <= 0 {
+		return
+	}
+	chat := cq.Message.GetChat()
+	if h.ownerID <= 0 || cq.From.ID != h.ownerID || chat.Type != "private" {
+		answer("⚠️ Somente o dono do bot pode alterar o padrão global.", true)
+		return
+	}
+	if h.globalSettings == nil {
+		answer("❌ Configuração global não disponível no momento.", true)
+		return
+	}
+	var target bool
+	switch data {
+	case "gswap_on":
+		target = true
+	case "gswap_off":
+		target = false
+	default:
+		answer("⚠️ Requisição inválida.", true)
+		return
+	}
+	globalOn, err := h.globalSettings.SetGlobalSwapHands(ctx, target)
+	if err != nil {
+		h.logger.WarnContext(ctx, "failed to set global swap hands", "error", err)
+		answer("❌ Não foi possível alterar o padrão global.", true)
+		return
+	}
+	_, _ = h.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
+		ChatID:      telego.ChatID{ID: chat.ID},
+		MessageID:   cq.Message.GetMessageID(),
+		Text:        RenderGlobalSwapConfig(globalOn),
+		ParseMode:   telego.ModeHTML,
+		ReplyMarkup: makeGlobalSwapButtons(globalOn),
+	})
+	state := "ligada"
+	if !globalOn {
+		state = "desligada"
+	}
+	answer(fmt.Sprintf("Carta 🔀 %s globalmente.", state), false)
+}
+
 func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.CallbackQuery, data string) {
 	if cq == nil || cq.Message == nil || cq.From.ID <= 0 {
 		return
@@ -238,7 +295,7 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 			return
 		}
 		chatIDStr = parts[2]
-	case "rank", "lang":
+	case "rank", "lang", "swap":
 		if len(parts) != 4 {
 			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 				CallbackQueryID: cq.ID,
@@ -306,7 +363,7 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 			return
 		}
 
-		text := h.renderer.RenderGroupConfig(cfg)
+		text := h.renderer.RenderGroupConfig(cfg, globalSwapHands(ctx, h.globalSettings, h.logger))
 		buttons := makeGroupConfigButtons(cfg)
 		_, _ = h.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
 			ChatID:      telego.ChatID{ID: targetChatID},
@@ -364,7 +421,7 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 			return
 		}
 
-		text := h.renderer.RenderGroupConfig(cfg)
+		text := h.renderer.RenderGroupConfig(cfg, globalSwapHands(ctx, h.globalSettings, h.logger))
 		buttons := makeGroupConfigButtons(cfg)
 		_, _ = h.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
 			ChatID:      telego.ChatID{ID: targetChatID},
@@ -376,6 +433,54 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 			CallbackQueryID: cq.ID,
 			Text:            fmt.Sprintf("Sistema de ranking alterado para %s.", rankName),
+		})
+
+	case "swap":
+		setting := groups.SwapHandsSetting(actionArg)
+		if !setting.Valid() {
+			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
+				CallbackQueryID: cq.ID,
+				Text:            "⚠️ Opção inválida para a carta 🔀.",
+				ShowAlert:       true,
+			})
+			return
+		}
+
+		cfg, err := svc.SetSwapHands(ctx, targetChatID, actorID, setting)
+		if errors.Is(err, groups.ErrForbidden) {
+			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
+				CallbackQueryID: cq.ID,
+				Text:            "⚠️ Somente administradores ou quem adicionou o bot pode alterar esta configuração.",
+				ShowAlert:       true,
+			})
+			return
+		}
+		if err != nil {
+			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
+				CallbackQueryID: cq.ID,
+				Text:            "❌ Não foi possível alterar a configuração.",
+				ShowAlert:       true,
+			})
+			return
+		}
+
+		globalOn := globalSwapHands(ctx, h.globalSettings, h.logger)
+		text := h.renderer.RenderGroupConfig(cfg, globalOn)
+		buttons := makeGroupConfigButtons(cfg)
+		_, _ = h.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
+			ChatID:      telego.ChatID{ID: targetChatID},
+			MessageID:   messageID,
+			Text:        text,
+			ParseMode:   telego.ModeHTML,
+			ReplyMarkup: buttons,
+		})
+		effective := "desligada"
+		if cfg.SwapHands.Resolve(globalOn) {
+			effective = "ligada"
+		}
+		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
+			CallbackQueryID: cq.ID,
+			Text:            fmt.Sprintf("Carta 🔀 %s nas próximas partidas deste grupo.", effective),
 		})
 
 	}

@@ -511,7 +511,7 @@ func writeRulesBlock(sb *strings.Builder) {
 	sb.WriteString("• <b>UNO:</b> anunciado automaticamente quando alguém fica com 1 carta.\n")
 	sb.WriteString("• <b>Tempo:</b> sem ação no prazo, o turno é pulado; cada pulo reduz o cronômetro daquele jogador (piso de 15s). /skip do próprio jogador é livre; de terceiros, só após o prazo.\n")
 	sb.WriteString("• <b>Limites:</b> até 10 jogadores por partida e 1 partida ativa por grupo.\n")
-	sb.WriteString("• <b>Ranking:</b> mensal por grupo; /settings alterna entre Vitória e Colocação.")
+	sb.WriteString("• <b>Ranking:</b> mensal por grupo; /settings alterna entre Vitória e Colocação e liga/desliga a carta 🔀 no grupo.")
 	sb.WriteString("</blockquote>")
 }
 
@@ -560,14 +560,44 @@ func groupRankingSummary(system groups.RankingSystem) (string, string) {
 	}
 }
 
-// RenderGroupConfig formats the current group configuration for the /settings command.
-func (r *Renderer) RenderGroupConfig(config groups.Config) string {
+func swapHandsSummary(config groups.Config, globalOn bool) (string, string) {
+	switch config.SwapHands {
+	case groups.SwapOn:
+		return "🔀 Trocar cartas: ligada neste grupo", "A carta entra no baralho (109 cartas), mesmo se o padrão global estiver desligado."
+	case groups.SwapOff:
+		return "🔀 Trocar cartas: desligada neste grupo", "A carta fica fora do baralho (108 cartas), mesmo se o padrão global estiver ligado."
+	default:
+		state := "ligada"
+		if !globalOn {
+			state = "desligada"
+		}
+		return fmt.Sprintf("🔀 Trocar cartas: herdado do global (%s)", state),
+			"Este grupo segue o padrão global do bot. Ligue ou desligue aqui para fugir dele."
+	}
+}
+
+// RenderGroupConfig formats the current group configuration for the /settings
+// command, including the effective hand-swap state and where it comes from.
+func (r *Renderer) RenderGroupConfig(config groups.Config, globalSwapOn bool) string {
 	rankTitle, rankDesc := groupRankingSummary(config.RankingSystem)
+	swapTitle, swapDesc := swapHandsSummary(config, globalSwapOn)
 	return fmt.Sprintf("⚙️ <b>Configuração do Grupo</b>\n\n"+
+		"<blockquote><b>%s</b>\n<i>%s</i></blockquote>\n"+
 		"<blockquote><b>%s</b>\n<i>%s</i></blockquote>\n\n"+
 		"Selecione abaixo para alterar.\n"+
 		"As mudanças afetarão apenas as próximas partidas criadas.",
-		rankTitle, rankDesc)
+		rankTitle, rankDesc, swapTitle, swapDesc)
+}
+
+// RenderGlobalSwapConfig formats the owner-only /swap panel.
+func RenderGlobalSwapConfig(globalOn bool) string {
+	state := "ligada"
+	if !globalOn {
+		state = "desligada"
+	}
+	return fmt.Sprintf("🔀 <b>Carta Trocar cartas — padrão global</b>\n\n"+
+		"<blockquote>Agora: <b>%s</b> para os grupos que herdam do global.\n"+
+		"<i>Grupos que ligaram ou desligaram no /settings não são afetados. Vale da próxima partida em diante.</i></blockquote>", state)
 }
 
 // renderGlobalStats formats the aggregate across every group. The photo

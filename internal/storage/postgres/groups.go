@@ -2,22 +2,27 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/jackc/pgx/v5"
 )
 
-const groupColumns = `chat_id,ranking_system,installed_by_user_id,config_revision,created_at,updated_at`
+const groupColumns = `chat_id,ranking_system,swap_hands,installed_by_user_id,config_revision,created_at,updated_at`
 
 type scanner interface{ Scan(...any) error }
 
 func scanGroup(row scanner) (groups.Config, error) {
 	var c groups.Config
-	err := row.Scan(&c.ChatID, &c.RankingSystem, &c.InstalledByUserID, &c.Revision, &c.CreatedAt, &c.UpdatedAt)
+	err := row.Scan(&c.ChatID, &c.RankingSystem, &c.SwapHands, &c.InstalledByUserID, &c.Revision, &c.CreatedAt, &c.UpdatedAt)
 	return c, err
 }
 
-var _ groups.Repository = (*Store)(nil)
+var (
+	_ groups.Repository       = (*Store)(nil)
+	_ groups.GlobalRepository = (*Store)(nil)
+)
 
 // The no-op conflict update also returns the row under concurrent creation.
 func (s *Store) GetOrCreateGroupConfig(ctx context.Context, chatID int64) (groups.Config, error) {
@@ -86,6 +91,47 @@ func (s *Store) SetRankingSystem(ctx context.Context, chatID int64, system group
 		return groups.Config{}, operationError(ctx, "commit set ranking system")
 	}
 	return c, nil
+}
+
+func (s *Store) SetSwapHands(ctx context.Context, chatID int64, setting groups.SwapHandsSetting) (groups.Config, error) {
+	if chatID == 0 || !setting.Valid() {
+		return groups.Config{}, groups.ErrInvalid
+	}
+	c, err := scanGroup(s.pool.QueryRow(ctx, `INSERT INTO group_configs(chat_id,swap_hands) VALUES($1,$2)
+ ON CONFLICT(chat_id) DO UPDATE SET
+ swap_hands=EXCLUDED.swap_hands,
+ config_revision=group_configs.config_revision + CASE WHEN group_configs.swap_hands <> EXCLUDED.swap_hands THEN 1 ELSE 0 END,
+ updated_at=now()
+ RETURNING `+groupColumns, chatID, string(setting)))
+	if err != nil {
+		return groups.Config{}, operationError(ctx, "set swap hands setting")
+	}
+	return c, nil
+}
+
+// GetGlobalSwapHands returns the bot-wide hand-swap default. A missing row
+// (should not happen after migration 0018) means the original default: on.
+func (s *Store) GetGlobalSwapHands(ctx context.Context) (bool, error) {
+	var enabled bool
+	err := s.pool.QueryRow(ctx, `SELECT swap_hands_enabled FROM global_settings WHERE id=true`).Scan(&enabled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return true, operationError(ctx, "get global swap hands setting")
+	}
+	return enabled, nil
+}
+
+func (s *Store) SetGlobalSwapHands(ctx context.Context, enabled bool) (bool, error) {
+	var stored bool
+	err := s.pool.QueryRow(ctx, `INSERT INTO global_settings(id,swap_hands_enabled) VALUES(true,$1)
+ ON CONFLICT(id) DO UPDATE SET swap_hands_enabled=EXCLUDED.swap_hands_enabled, updated_at=now()
+ RETURNING swap_hands_enabled`, enabled).Scan(&stored)
+	if err != nil {
+		return enabled, operationError(ctx, "set global swap hands setting")
+	}
+	return stored, nil
 }
 
 func (s *Store) SetInstalledBy(ctx context.Context, chatID int64, installerID int64) (groups.Config, error) {

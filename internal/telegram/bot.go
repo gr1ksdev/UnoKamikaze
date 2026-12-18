@@ -77,7 +77,18 @@ type Bot struct {
 func (b *Bot) SetGroupConfigs(repository groups.Repository) {
 	b.groupConfigs = repository
 	b.cmdHandler.groupConfigs = repository
+	if global, ok := repository.(groups.GlobalRepository); ok {
+		b.cmdHandler.globalSettings = global
+		b.cbHandler.globalSettings = global
+	}
 	b.updateGroupsService()
+}
+
+// SetOwnerID enables owner-only private commands such as /swap. Zero (the
+// default, no OWNER_ID) keeps them silent for everyone.
+func (b *Bot) SetOwnerID(ownerID int64) {
+	b.cmdHandler.ownerID = ownerID
+	b.cbHandler.ownerID = ownerID
 }
 
 func (b *Bot) SetKnownUsers(repository groups.UserRepository) {
@@ -113,6 +124,7 @@ func (b *Bot) updateGroupsService() {
 	}
 	svc := &groups.Service{
 		Repository:       b.groupConfigs,
+		Global:           b.cmdHandler.globalSettings,
 		LookupMembership: b.lookupMembership,
 	}
 	b.groupsService = svc

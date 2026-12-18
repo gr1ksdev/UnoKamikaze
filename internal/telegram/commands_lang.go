@@ -29,6 +29,8 @@ const (
 	cmdHelp          commandID = "help"
 	cmdX1New         commandID = "x1new"
 	cmdX1Hist        commandID = "x1history"
+	// cmdSwap is owner-only and private-only; it stays out of every menu.
+	cmdSwap commandID = "swap"
 )
 
 var commandNames = map[string]commandID{
@@ -50,6 +52,7 @@ var commandNames = map[string]commandID{
 	"help":          cmdHelp,
 	"x1new":         cmdX1New,
 	"x1history":     cmdX1Hist,
+	"swap":          cmdSwap,
 }
 
 var commandSpelling = map[commandID]string{
@@ -71,6 +74,7 @@ var commandSpelling = map[commandID]string{
 	cmdHelp:          "/help",
 	cmdX1New:         "/x1new",
 	cmdX1Hist:        "/x1history",
+	cmdSwap:          "/swap",
 }
 
 // Menu descriptions are Portuguese: only the command names are English.
@@ -87,12 +91,13 @@ var commandDescriptions = map[commandID]string{
 	cmdState:         "Ver o estado atual da partida",
 	cmdRanking:       "Ver o ranking acumulado do grupo",
 	cmdStats:         "Ver suas estatísticas no grupo",
-	cmdConfig:        "Configurar o ranking do grupo",
+	cmdConfig:        "Configurar ranking e a carta 🔀 do grupo",
 	cmdImportRanking: "Importar ranking mensal legado no grupo",
 	cmdReset:         "Limpa partidas perdidas ou inacabadas",
 	cmdHelp:          "Ver comandos e instruções",
 	cmdX1New:         "Criar um duelo 1x1 no grupo",
 	cmdX1Hist:        "Ver seu histórico de duelos",
+	cmdSwap:          "Ligar/desligar a carta 🔀 globalmente (dono do bot)",
 }
 
 var groupMenuOrder = []commandID{
