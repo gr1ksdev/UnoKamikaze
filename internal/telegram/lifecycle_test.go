@@ -24,6 +24,21 @@ func waitSignal(t *testing.T, signal <-chan struct{}) {
 	}
 }
 
+func waitForCondition(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.After(3 * time.Second)
+	for {
+		if cond() {
+			return
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("timed out waiting for %s", what)
+		case <-time.After(time.Millisecond):
+		}
+	}
+}
+
 func flushChat(t *testing.T, b *Bot, chat game.ChatID) {
 	t.Helper()
 	done := make(chan struct{})
