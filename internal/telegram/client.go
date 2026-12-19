@@ -227,9 +227,14 @@ func (s *SafeAPICaller) Call(ctx context.Context, url string, data *telegoapi.Re
 		if err != nil {
 			// Network errors, timeouts or context errors are not retried here.
 			// telego's long-polling loop applies its own retry policy.
-			s.logger.DebugContext(ctx, "telegram transport error",
+			// Warn, not Debug: in polling this is the line that shows the
+			// long-polling connection dying (network drop, 409 conflict is
+			// reported by telego itself), and inline queries expiring in
+			// that gap are otherwise invisible at the default log level.
+			s.logger.WarnContext(ctx, "telegram transport error",
 				"method", method,
-				"error", "network request failed",
+				"attempt", attempt,
+				"error", redactError(err).Error(),
 			)
 			return nil, redactError(err)
 		}

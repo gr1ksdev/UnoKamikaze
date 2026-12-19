@@ -124,7 +124,7 @@ func TestRateLimitedMethods(t *testing.T) {
 	limited := []string{
 		"sendMessage", "sendRichMessage", "sendPhoto", "sendSticker",
 		"editMessageText", "editMessageReplyMarkup", "editMessageCaption",
-		"deleteMessage", "setMessageReaction",
+		"deleteMessage",
 	}
 	for _, method := range limited {
 		if !isRateLimitedMethod(method) {
@@ -132,7 +132,7 @@ func TestRateLimitedMethods(t *testing.T) {
 		}
 	}
 	unlimited := []string{
-		"answerInlineQuery", "answerCallbackQuery",
+		"answerInlineQuery", "answerCallbackQuery", "setMessageReaction",
 		"getMe", "getChatMember", "getFile", "getUserProfilePhotos",
 		"getUpdates", "getWebhookInfo", "getMyCommands",
 		"setMyCommands", "deleteMyCommands", "setWebhook", "deleteWebhook",

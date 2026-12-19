@@ -379,6 +379,7 @@ func (d *Dispatcher) EnqueueInline(query *telego.InlineQuery) bool {
 	d.mu.Lock()
 	if d.stopped {
 		d.mu.Unlock()
+		d.logger.Warn("inline query dropped, dispatcher stopping", "query_id", query.ID, "user_id", query.From.ID)
 		return false
 	}
 	if d.inlineInSystem >= d.limits.inlineInSystem {
@@ -402,13 +403,16 @@ func (d *Dispatcher) runInline(query *telego.InlineQuery) {
 		d.mu.Unlock()
 	}()
 
+	started := time.Now()
 	ctx, cancel := context.WithTimeout(d.ctx, d.limits.inlineTimeout)
 	defer cancel()
 	select {
 	case d.inlineSem <- struct{}{}:
 		defer func() { <-d.inlineSem }()
 	case <-ctx.Done():
-		d.logger.Debug("dropped inline query before execution", "query_id", query.ID)
+		d.logger.Warn("dropped inline query before execution, wait timed out",
+			"query_id", query.ID, "user_id", query.From.ID,
+			"waited_ms", time.Since(started).Milliseconds())
 		return
 	}
 	if d.inlineHandler != nil {

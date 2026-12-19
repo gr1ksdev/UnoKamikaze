@@ -57,6 +57,7 @@ func (h *InlineHandler) HandleInlineQuery(ctx context.Context, query *telego.Inl
 	if query == nil {
 		return
 	}
+	started := time.Now()
 
 	actorID := uno.PlayerID(query.From.ID)
 	h.renderer.userCache.Put(actorID, query.From.FirstName, query.From.Username)
@@ -67,6 +68,11 @@ func (h *InlineHandler) HandleInlineQuery(ctx context.Context, query *telego.Inl
 	// The chat input never carries an internal identifier: the bot resolves
 	// the game from the player's current game.
 	targetGameID, found := h.current.resolve(ctx, h.service, actorID)
+	// Diagnostic trail for inline queries that never render on the client:
+	// received -> answered/failed, always with the query id to correlate.
+	h.logger.InfoContext(ctx, "inline query received",
+		"query_id", query.ID, "user_id", actorID, "offset", query.Offset,
+		"game_found", found, "game_id", targetGameID)
 	if !found {
 		results = append(results, &telego.InlineQueryResultArticle{
 			Type:        "article",
@@ -98,20 +104,33 @@ func (h *InlineHandler) HandleInlineQuery(ctx context.Context, query *telego.Inl
 
 	if err := h.bot.AnswerInlineQuery(ctx, params); err != nil {
 		stickerIDs := stickerFileIDs(results)
-		h.logger.WarnContext(ctx, "failed to answer inline query", "query_id", query.ID, "user_id", actorID, "error", err.Error(), "sticker_file_ids", stickerIDs)
+		h.logger.WarnContext(ctx, "failed to answer inline query", "query_id", query.ID, "user_id", actorID,
+			"duration_ms", time.Since(started).Milliseconds(), "results", len(results),
+			"error_type", fmt.Sprintf("%T", err), "error", err.Error(), "sticker_file_ids", stickerIDs)
 		if isDocumentInvalid(err) {
 			// A single invalid sticker file id makes Telegram discard every
 			// result, leaving the player with no visible hand. Retry once with
 			// text articles so the cards are always readable.
 			fallback := stickerResultsToArticles(results)
 			if len(fallback) == 0 {
+				h.logger.WarnContext(ctx, "inline article fallback empty, query left unanswered", "query_id", query.ID, "user_id", actorID, "duration_ms", time.Since(started).Milliseconds())
 				return
 			}
 			params.Results = fallback
 			if err := h.bot.AnswerInlineQuery(ctx, params); err != nil {
-				h.logger.WarnContext(ctx, "failed to answer inline query with article fallback", "query_id", query.ID, "user_id", actorID, "error", err.Error())
+				h.logger.WarnContext(ctx, "failed to answer inline query with article fallback", "query_id", query.ID, "user_id", actorID,
+					"duration_ms", time.Since(started).Milliseconds(), "results", len(fallback),
+					"error_type", fmt.Sprintf("%T", err), "error", err.Error())
+			} else {
+				h.logger.InfoContext(ctx, "inline query answered",
+					"query_id", query.ID, "user_id", actorID, "results", len(fallback),
+					"fallback", true, "duration_ms", time.Since(started).Milliseconds())
 			}
 		}
+	} else {
+		h.logger.InfoContext(ctx, "inline query answered",
+			"query_id", query.ID, "user_id", actorID, "results", len(results),
+			"fallback", false, "duration_ms", time.Since(started).Milliseconds())
 	}
 }
 
@@ -517,37 +536,24 @@ func (h *InlineHandler) HandleChosenInlineResult(ctx context.Context, chosen *te
 			return
 		}
 
+		var unoStarted time.Time
+		var unoPlayerID uno.PlayerID
 		for _, ev := range outcome.Events {
 			if ev.Type == uno.UnoAnnounced {
-				unoMsg, err := h.bot.SendMessage(taskCtx, &telego.SendMessageParams{
+				unoStarted = time.Now()
+				unoPlayerID = ev.PlayerID
+				if _, err := h.bot.SendMessage(taskCtx, &telego.SendMessageParams{
 					ChatID:    telego.ChatID{ID: int64(actionToken.ChatID)},
 					Text:      fmt.Sprintf("🚨 <b>UNO!!!</b> %s tem só <b>UMA</b> carta! 🚨", h.renderer.PlayerLink(ev.PlayerID, outcome.View)),
 					ParseMode: "HTML",
-				})
-				if err == nil && unoMsg != nil {
-					// The reaction is decoration: never hold the narrator
-					// confirmation behind it. 🎉 is on Telegram's list of
-					// valid reaction emoji; 🥳 is not, which made every
-					// attempt fail with REACTION_INVALID. Failures are
-					// logged instead of swallowed so a group that forbids
-					// reactions is diagnosable from the logs.
-					go func(chatID int64, messageID int) {
-						reactionCtx, cancel := context.WithTimeout(context.WithoutCancel(taskCtx), 10*time.Second)
-						defer cancel()
-						if err := h.bot.SetMessageReaction(reactionCtx, &telego.SetMessageReactionParams{
-							ChatID:    telego.ChatID{ID: chatID},
-							MessageID: messageID,
-							Reaction: []telego.ReactionType{
-								&telego.ReactionTypeEmoji{
-									Type:  telego.ReactionEmoji,
-									Emoji: "🎉",
-								},
-							},
-						}); err != nil {
-							h.logger.WarnContext(reactionCtx, "failed to react to UNO announcement",
-								"chat_id", chatID, "message_id", messageID, "error", err.Error())
-						}
-					}(int64(actionToken.ChatID), unoMsg.MessageID)
+				}); err != nil {
+					h.logger.WarnContext(taskCtx, "failed to send UNO announcement",
+						"chat_id", actionToken.ChatID, "player_id", ev.PlayerID,
+						"duration_ms", time.Since(unoStarted).Milliseconds(), "error", err.Error())
+				} else {
+					h.logger.InfoContext(taskCtx, "UNO announcement sent",
+						"chat_id", actionToken.ChatID, "player_id", ev.PlayerID,
+						"duration_ms", time.Since(unoStarted).Milliseconds())
 				}
 			}
 		}
@@ -567,6 +573,11 @@ func (h *InlineHandler) HandleChosenInlineResult(ctx context.Context, chosen *te
 			params.ReplyMarkup = markup
 		}
 		_, _ = h.bot.SendMessage(taskCtx, params)
+		if !unoStarted.IsZero() {
+			h.logger.InfoContext(taskCtx, "UNO announcement flow completed",
+				"chat_id", actionToken.ChatID, "player_id", unoPlayerID,
+				"duration_ms", time.Since(unoStarted).Milliseconds())
+		}
 	})
 	if !accepted {
 		h.tokens.ReleaseAction(tokenStr, actorID)

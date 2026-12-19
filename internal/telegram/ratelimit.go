@@ -46,7 +46,6 @@ var rateLimitedMethods = map[string]bool{
 	"editMessageReplyMarkup": true,
 	"editMessageCaption":     true,
 	"deleteMessage":          true,
-	"setMessageReaction":     true,
 }
 
 func isRateLimitedMethod(method string) bool {

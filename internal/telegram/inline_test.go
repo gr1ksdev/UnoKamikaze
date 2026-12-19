@@ -1,8 +1,10 @@
 package telegram
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -529,7 +531,7 @@ func TestInlineHandler_DrawTwoStackingDisplay(t *testing.T) {
 	}
 }
 
-func TestInlineHandler_UnoAnnouncedReaction(t *testing.T) {
+func TestInlineHandler_UnoAnnouncedNoReaction(t *testing.T) {
 	mockAPI := newMockBotAPI()
 	svc, _ := game.NewService()
 	renderer := NewRenderer(NewUserCache(100))
@@ -585,21 +587,21 @@ func TestInlineHandler_UnoAnnouncedReaction(t *testing.T) {
 					From:     telego.User{ID: int64(curr), FirstName: "UnoPlayer"},
 				})
 
-				waitForCondition(t, "UNO reaction", func() bool {
-					return len(mockAPI.GetSentReactions()) > 0
+				waitForCondition(t, "UNO announcement", func() bool {
+					mockAPI.mu.Lock()
+					defer mockAPI.mu.Unlock()
+					for _, msg := range mockAPI.SentMessages {
+						if strings.Contains(msg.Text, "UNO!!!") {
+							return true
+						}
+					}
+					return false
 				})
 
-				reactions := mockAPI.GetSentReactions()
-				if len(reactions) == 0 {
-					t.Fatalf("expected SetMessageReaction to be called on UNO announcement")
-				}
-				reaction := reactions[0]
-				if len(reaction.Reaction) == 0 {
-					t.Fatalf("expected at least 1 reaction")
-				}
-				emojiReaction, ok := reaction.Reaction[0].(*telego.ReactionTypeEmoji)
-				if !ok || emojiReaction.Emoji != "🎉" {
-					t.Fatalf("expected 🎉 emoji reaction, got %+v", reaction.Reaction[0])
+				// The UNO shout is a plain message: no reaction is sent, so
+				// the announcement burst stays as small as possible.
+				if reactions := mockAPI.GetSentReactions(); len(reactions) != 0 {
+					t.Fatalf("expected no SetMessageReaction on UNO announcement, got %d", len(reactions))
 				}
 				after, err := svc.PublicView(ctx, gameID)
 				if err != nil {
@@ -972,6 +974,33 @@ func TestGreyStickerPostsTheGameState(t *testing.T) {
 	for _, want := range []string{"🃏 Topo:", "\n\nVez de:", "\n👥 ", "(7) →"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("grey sticker missing %q: %s", want, text)
+		}
+	}
+}
+
+func TestInlineHandler_LogsQueryTrail(t *testing.T) {
+	var buf bytes.Buffer
+	mockAPI := newMockBotAPI()
+	svc, _ := game.NewService()
+	renderer := NewRenderer(NewUserCache(100))
+	tokens := NewTokenStore(1000, 100, time.Now, nil)
+	dispatcher := NewDispatcher(nil, nil)
+	defer dispatcher.Stop(2 * time.Second)
+
+	handler := NewInlineHandler(mockAPI, svc, renderer, tokens, time.Minute, dispatcher,
+		slog.New(slog.NewTextHandler(&buf, nil)))
+	handler.HandleInlineQuery(context.Background(), &telego.InlineQuery{
+		ID:   "q_log_1",
+		From: telego.User{ID: 10, FirstName: "Alice"},
+	})
+
+	logs := buf.String()
+	for _, want := range []string{
+		"inline query received", "query_id=q_log_1", "game_found=false",
+		"inline query answered", "results=1", "fallback=false", "duration_ms=",
+	} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("missing %q in logs: %s", want, logs)
 		}
 	}
 }
