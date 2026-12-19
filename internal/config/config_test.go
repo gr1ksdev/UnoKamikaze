@@ -34,7 +34,7 @@ func TestRemovedEnvironmentIsNeverRead(t *testing.T) {
 	env := minimalEnv()
 	cfg, err := LoadFromLookup(func(k string) (string, bool) {
 		switch k {
-		case "TOKEN", "DATABASE_URL", "TELEGRAM_MODE", "TURN_TIMEOUT", "SKIP_TIME_PENALTY", "MIN_TURN_TIME", "WEB_ADDR", "WEBHOOK_URL", "SECRET_KEY", "OWNER_ID":
+		case "TOKEN", "DATABASE_URL", "TELEGRAM_MODE", "TURN_TIMEOUT", "SKIP_TIME_PENALTY", "MIN_TURN_TIME", "WEB_ADDR", "WEBHOOK_URL", "SECRET_KEY", "OWNER_ID", "TELEGRAM_SEND_RATE_LIMIT":
 			v, ok := env[k]
 			return v, ok
 		default:
@@ -166,10 +166,10 @@ func TestTelegramModesAndConditionalWebhookURL(t *testing.T) {
 }
 func TestConfigRepresentsOnlyExternalSettings(t *testing.T) {
 	typ := reflect.TypeFor[Config]()
-	if typ.NumField() != 10 {
+	if typ.NumField() != 11 {
 		t.Fatalf("unexpected fields: %v", typ)
 	}
-	for _, name := range []string{"Token", "TelegramMode", "DatabaseURL", "TurnTimeout", "SkipTimePenalty", "MinTurnTime", "WebAddr", "OwnerID", "SecretKey", "WebhookURL"} {
+	for _, name := range []string{"Token", "TelegramMode", "DatabaseURL", "TurnTimeout", "SkipTimePenalty", "MinTurnTime", "WebAddr", "OwnerID", "SendRatePerSecond", "SecretKey", "WebhookURL"} {
 		if _, ok := typ.FieldByName(name); !ok {
 			t.Fatal("missing external field", name)
 		}
@@ -191,6 +191,25 @@ func TestOwnerIDOptional(t *testing.T) {
 		env["OWNER_ID"] = bad
 		if _, err := fromMap(env); !errors.Is(err, ErrInvalidOwnerID) {
 			t.Fatalf("OWNER_ID=%q err=%v, want ErrInvalidOwnerID", bad, err)
+		}
+	}
+}
+
+func TestSendRateLimitConfig(t *testing.T) {
+	cfg, err := fromMap(minimalEnv())
+	if err != nil || cfg.SendRatePerSecond != 30 {
+		t.Fatalf("send rate must default to the Telegram cap of 30/s: %+v %v", cfg, err)
+	}
+	env := minimalEnv()
+	env["TELEGRAM_SEND_RATE_LIMIT"] = " 15 "
+	cfg, err = fromMap(env)
+	if err != nil || cfg.SendRatePerSecond != 15 {
+		t.Fatalf("send rate not parsed: %+v %v", cfg, err)
+	}
+	for _, bad := range []string{"abc", "0", "-5", "1.5", "10001"} {
+		env["TELEGRAM_SEND_RATE_LIMIT"] = bad
+		if _, err := fromMap(env); !errors.Is(err, ErrInvalidSendRate) {
+			t.Fatalf("TELEGRAM_SEND_RATE_LIMIT=%q err=%v, want ErrInvalidSendRate", bad, err)
 		}
 	}
 }

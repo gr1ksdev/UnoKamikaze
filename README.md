@@ -56,6 +56,7 @@ inicialização, com advisory lock transacional fail-closed.
 | `MIN_TURN_TIME` | Piso do cronômetro (automático e `/skip`); padrão `15s` |
 | `WEB_ADDR` | Endereço HTTP das sondas e do webhook; padrão `:8080` |
 | `OWNER_ID` | Opcional: ID numérico do dono; habilita o `/swap` no privado |
+| `TELEGRAM_SEND_RATE_LIMIT` | Teto global de envios de mensagem/s; padrão `30` (limite do Telegram), excedente espera na fila |
 | `MINIAPP_SECRET` | Exatamente 32 bytes em Base64; gere com `openssl rand -base64 32` |
 | `WEBHOOK_URL` | Somente no modo webhook: URL pública HTTPS com caminho dedicado |
 

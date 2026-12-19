@@ -74,7 +74,7 @@ func Run(ctx context.Context, cfg *config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	client, err := telegram.NewBot(cfg.Token, nil, logger)
+	client, err := telegram.NewBot(cfg.Token, nil, logger, cfg.SendRatePerSecond)
 	if err != nil {
 		return err
 	}
