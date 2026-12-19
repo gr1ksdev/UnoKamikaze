@@ -50,6 +50,8 @@ a imagem final é baseada em distroless não root, sem conter código-fonte.
 
 ## CI e GHCR
 
-O workflow `v3-ci` valida o código (testes, race detector, vet, build e imagem
-multiarch) sem publicar. O workflow da `main` repete as validações e, somente
-em push na `main`, publica a imagem no GitHub Container Registry (GHCR).
+O workflow [`container.yml`](../.github/workflows/container.yml) valida o
+código (testes, race detector, vet, build e imagem multiarch) em push/PR pra
+`main` e `dev` e, somente em push direto, publica a imagem no GitHub Container
+Registry (GHCR): `:lts`/`:latest` na `main`, `:beta` na `dev`. Ver
+[branching.md](branching.md).
