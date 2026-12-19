@@ -75,12 +75,15 @@ type Bot struct {
 }
 
 func (b *Bot) SetGroupConfigs(repository groups.Repository) {
-	b.groupConfigs = repository
-	b.cmdHandler.groupConfigs = repository
-	if global, ok := repository.(groups.GlobalRepository); ok {
-		b.cmdHandler.globalSettings = global
-		b.cbHandler.globalSettings = global
-	}
+	// The database may live far from the bot, so group config, the global
+	// hand-swap default and group titles are served from an in-memory cache
+	// (writes through it stay immediately visible). Every consumer shares
+	// the same wrapper so no path bypasses or duplicates the cache.
+	cached := groups.NewCachedRepository(repository)
+	b.groupConfigs = cached
+	b.cmdHandler.groupConfigs = cached
+	b.cmdHandler.globalSettings = cached
+	b.cbHandler.globalSettings = cached
 	b.updateGroupsService()
 }
 

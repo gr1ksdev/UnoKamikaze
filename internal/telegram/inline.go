@@ -521,20 +521,33 @@ func (h *InlineHandler) HandleChosenInlineResult(ctx context.Context, chosen *te
 			if ev.Type == uno.UnoAnnounced {
 				unoMsg, err := h.bot.SendMessage(taskCtx, &telego.SendMessageParams{
 					ChatID:    telego.ChatID{ID: int64(actionToken.ChatID)},
-					Text:      fmt.Sprintf("%s <b>Gritou UNO!</b>", h.renderer.PlayerLink(ev.PlayerID, outcome.View)),
+					Text:      fmt.Sprintf("🚨 <b>UNO!!!</b> %s tem só <b>UMA</b> carta! 🚨", h.renderer.PlayerLink(ev.PlayerID, outcome.View)),
 					ParseMode: "HTML",
 				})
 				if err == nil && unoMsg != nil {
-					_ = h.bot.SetMessageReaction(taskCtx, &telego.SetMessageReactionParams{
-						ChatID:    telego.ChatID{ID: int64(actionToken.ChatID)},
-						MessageID: unoMsg.MessageID,
-						Reaction: []telego.ReactionType{
-							&telego.ReactionTypeEmoji{
-								Type:  telego.ReactionEmoji,
-								Emoji: "🥳",
+					// The reaction is decoration: never hold the narrator
+					// confirmation behind it. 🎉 is on Telegram's list of
+					// valid reaction emoji; 🥳 is not, which made every
+					// attempt fail with REACTION_INVALID. Failures are
+					// logged instead of swallowed so a group that forbids
+					// reactions is diagnosable from the logs.
+					go func(chatID int64, messageID int) {
+						reactionCtx, cancel := context.WithTimeout(context.WithoutCancel(taskCtx), 10*time.Second)
+						defer cancel()
+						if err := h.bot.SetMessageReaction(reactionCtx, &telego.SetMessageReactionParams{
+							ChatID:    telego.ChatID{ID: chatID},
+							MessageID: messageID,
+							Reaction: []telego.ReactionType{
+								&telego.ReactionTypeEmoji{
+									Type:  telego.ReactionEmoji,
+									Emoji: "🎉",
+								},
 							},
-						},
-					})
+						}); err != nil {
+							h.logger.WarnContext(reactionCtx, "failed to react to UNO announcement",
+								"chat_id", chatID, "message_id", messageID, "error", err.Error())
+						}
+					}(int64(actionToken.ChatID), unoMsg.MessageID)
 				}
 			}
 		}

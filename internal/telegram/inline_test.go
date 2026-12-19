@@ -592,8 +592,8 @@ func TestInlineHandler_UnoAnnouncedReaction(t *testing.T) {
 					t.Fatalf("expected at least 1 reaction")
 				}
 				emojiReaction, ok := reaction.Reaction[0].(*telego.ReactionTypeEmoji)
-				if !ok || emojiReaction.Emoji != "🥳" {
-					t.Fatalf("expected 🥳 emoji reaction, got %+v", reaction.Reaction[0])
+				if !ok || emojiReaction.Emoji != "🎉" {
+					t.Fatalf("expected 🎉 emoji reaction, got %+v", reaction.Reaction[0])
 				}
 				after, err := svc.PublicView(ctx, gameID)
 				if err != nil {
@@ -608,7 +608,7 @@ func TestInlineHandler_UnoAnnouncedReaction(t *testing.T) {
 				mockAPI.mu.Unlock()
 				found := false
 				for _, msg := range messages {
-					if strings.Contains(msg.Text, "Gritou UNO!") {
+					if strings.Contains(msg.Text, "UNO!!!") && strings.Contains(msg.Text, "UMA") {
 						found = true
 						if !strings.Contains(msg.Text, fmt.Sprintf(`href="tg://user?id=%d"`, expectedTarget)) {
 							t.Fatalf("UNO used previous turn identity: %s", msg.Text)

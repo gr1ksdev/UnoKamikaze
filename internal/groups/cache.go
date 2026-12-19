@@ -1,0 +1,179 @@
+package groups
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"time"
+)
+
+// DefaultCacheTTL bounds how long a cached group/global config may be served
+// without re-reading the database. Writes made through this same wrapper
+// update the cache immediately, so the TTL only covers changes made outside
+// this process (another instance, a manual SQL edit, a ranking import).
+// The bot runs as a single instance today; with several instances sharing
+// one database the TTL is the worst-case staleness between them.
+const DefaultCacheTTL = 60 * time.Second
+
+type cachedConfig struct {
+	config  Config
+	expires time.Time
+}
+
+type cachedGlobal struct {
+	enabled bool
+	expires time.Time
+	set     bool
+}
+
+// CachedRepository wraps a Repository (and its GlobalRepository side, when
+// present) with an in-memory cache. The database lives far from the bot, so
+// every sequential round trip is user-visible latency on the lobby path:
+// group config and the global hand-swap default change rarely, and the group
+// title almost never, so none of them should cost a round trip per command.
+type CachedRepository struct {
+	repo   Repository
+	global GlobalRepository
+	ttl    time.Duration
+	now    func() time.Time
+
+	mu          sync.Mutex
+	configs     map[int64]cachedConfig
+	titles      map[int64]string
+	globalCache cachedGlobal
+}
+
+var (
+	_ Repository       = (*CachedRepository)(nil)
+	_ GlobalRepository = (*CachedRepository)(nil)
+)
+
+// NewCachedRepository wraps repo with DefaultCacheTTL. When repo also
+// implements GlobalRepository the global hand-swap default is cached too.
+func NewCachedRepository(repo Repository) *CachedRepository {
+	return newCachedRepository(repo, DefaultCacheTTL, time.Now)
+}
+
+func newCachedRepository(repo Repository, ttl time.Duration, now func() time.Time) *CachedRepository {
+	c := &CachedRepository{
+		repo:    repo,
+		ttl:     ttl,
+		now:     now,
+		configs: make(map[int64]cachedConfig),
+		titles:  make(map[int64]string),
+	}
+	if global, ok := repo.(GlobalRepository); ok {
+		c.global = global
+	}
+	return c
+}
+
+func (c *CachedRepository) storeConfig(config Config) {
+	c.mu.Lock()
+	c.configs[config.ChatID] = cachedConfig{config: config, expires: c.now().Add(c.ttl)}
+	c.mu.Unlock()
+}
+
+func (c *CachedRepository) GetOrCreateGroupConfig(ctx context.Context, chatID int64) (Config, error) {
+	c.mu.Lock()
+	if entry, ok := c.configs[chatID]; ok && c.now().Before(entry.expires) {
+		c.mu.Unlock()
+		return entry.config, nil
+	}
+	c.mu.Unlock()
+
+	config, err := c.repo.GetOrCreateGroupConfig(ctx, chatID)
+	if err != nil {
+		return Config{}, err
+	}
+	c.storeConfig(config)
+	return config, nil
+}
+
+func (c *CachedRepository) SetRankingSystem(ctx context.Context, chatID int64, system RankingSystem) (Config, error) {
+	config, err := c.repo.SetRankingSystem(ctx, chatID, system)
+	if err != nil {
+		return Config{}, err
+	}
+	c.storeConfig(config)
+	return config, nil
+}
+
+func (c *CachedRepository) SetSwapHands(ctx context.Context, chatID int64, setting SwapHandsSetting) (Config, error) {
+	config, err := c.repo.SetSwapHands(ctx, chatID, setting)
+	if err != nil {
+		return Config{}, err
+	}
+	c.storeConfig(config)
+	return config, nil
+}
+
+func (c *CachedRepository) SetInstalledBy(ctx context.Context, chatID, installerID int64) (Config, error) {
+	config, err := c.repo.SetInstalledBy(ctx, chatID, installerID)
+	if err != nil {
+		return Config{}, err
+	}
+	c.storeConfig(config)
+	return config, nil
+}
+
+// ObserveGroupTitle only writes when the title actually changed since this
+// process last saw it. The first observation always writes, which also
+// creates the group row the same way the uncached upsert did.
+func (c *CachedRepository) ObserveGroupTitle(ctx context.Context, chatID int64, title string) error {
+	title = strings.TrimSpace(title)
+	if chatID == 0 || title == "" {
+		return nil
+	}
+	c.mu.Lock()
+	seen, ok := c.titles[chatID]
+	c.mu.Unlock()
+	if ok && seen == title {
+		return nil
+	}
+	if err := c.repo.ObserveGroupTitle(ctx, chatID, title); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.titles[chatID] = title
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *CachedRepository) GetGlobalSwapHands(ctx context.Context) (bool, error) {
+	if c.global == nil {
+		// No global repository behind the cache: keep the original
+		// behaviour, the card stays on.
+		return true, nil
+	}
+	c.mu.Lock()
+	if c.globalCache.set && c.now().Before(c.globalCache.expires) {
+		enabled := c.globalCache.enabled
+		c.mu.Unlock()
+		return enabled, nil
+	}
+	c.mu.Unlock()
+
+	enabled, err := c.global.GetGlobalSwapHands(ctx)
+	if err != nil {
+		return enabled, err
+	}
+	c.mu.Lock()
+	c.globalCache = cachedGlobal{enabled: enabled, expires: c.now().Add(c.ttl), set: true}
+	c.mu.Unlock()
+	return enabled, nil
+}
+
+func (c *CachedRepository) SetGlobalSwapHands(ctx context.Context, enabled bool) (bool, error) {
+	if c.global == nil {
+		return enabled, ErrInvalid
+	}
+	stored, err := c.global.SetGlobalSwapHands(ctx, enabled)
+	if err != nil {
+		return stored, err
+	}
+	c.mu.Lock()
+	c.globalCache = cachedGlobal{enabled: stored, expires: c.now().Add(c.ttl), set: true}
+	c.mu.Unlock()
+	return stored, nil
+}

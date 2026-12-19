@@ -547,10 +547,10 @@ func (h *CommandHandler) handleNovoObserved(ctx context.Context, actorID uno.Pla
 			config = loaded
 		}
 	}
-	if h.knownUsers != nil && user != nil {
-		if err := h.knownUsers.ObserveGroupUser(ctx, groups.KnownUser{ChatID: int64(chatID), UserID: user.ID, DisplayName: observedName(*user), Username: user.Username, LastSeenAt: time.Now().UTC()}); err != nil {
-			h.logger.Warn("failed to observe group user", "chat_id", chatID, "error", err)
-		}
+	if user != nil {
+		// Same cached observation the message/callback paths already use:
+		// the sender was observed moments ago, so this is normally free.
+		observeGroupUserWithCache(ctx, h.groupConfigs, h.knownUsers, h.observedCache, &h.ensuredChats, int64(chatID), user)
 	}
 	req := game.CreateRequest{
 		GroupConfig:  config.Snapshot(),
@@ -1386,9 +1386,7 @@ func (h *CommandHandler) handleX1New(ctx context.Context, msg *telego.Message, a
 			config = loaded
 		}
 	}
-	if h.knownUsers != nil {
-		_ = h.knownUsers.ObserveGroupUser(ctx, groups.KnownUser{ChatID: int64(chatID), UserID: int64(actorID), DisplayName: observedName(*msg.From), Username: msg.From.Username, LastSeenAt: time.Now().UTC()})
-	}
+	observeGroupUserWithCache(ctx, h.groupConfigs, h.knownUsers, h.observedCache, &h.ensuredChats, int64(chatID), msg.From)
 	req := game.CreateRequest{
 		GroupConfig: config.Snapshot(),
 		ChatName:    msg.Chat.Title,
