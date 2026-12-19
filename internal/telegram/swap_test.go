@@ -295,13 +295,17 @@ func TestSwapUnavailableUsesGreyStickerWithoutAction(t *testing.T) {
 		}
 		view = out.View
 	}
-	out, err := svc.Apply(t.Context(), game.Actor{PlayerID: actor}, view.GameID, uno.Action{
-		Type: uno.PassTurn, PlayerID: actor, Revision: view.Revision,
-	})
-	if err != nil {
-		t.Fatal(err)
+	// Drawing an unplayable card passes the turn automatically; only pass
+	// explicitly if it is still this player's turn.
+	if view.CurrentTurn == actor {
+		out, err := svc.Apply(t.Context(), game.Actor{PlayerID: actor}, view.GameID, uno.Action{
+			Type: uno.PassTurn, PlayerID: actor, Revision: view.Revision,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		view = out.View
 	}
-	view = out.View
 
 	api := newMockBotAPI()
 	b := New(api, svc, nil, nil, time.Minute, nil)

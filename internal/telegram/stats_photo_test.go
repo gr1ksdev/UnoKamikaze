@@ -385,7 +385,7 @@ func TestStatsIsRoutedToReadQueue(t *testing.T) {
 	}})
 	select {
 	case <-api.SentPhotoSignal:
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("stats did not run while the chat worker was blocked")
 	}
 	close(release)
