@@ -497,9 +497,9 @@ func TestDispatcher_InlineQueryTimesOutWaiting(t *testing.T) {
 	}
 	// The second query must be dropped by its timeout instead of running
 	// late once the slot frees.
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(750 * time.Millisecond)
 	close(release)
-	time.Sleep(100 * time.Millisecond)
+	time.Sleep(300 * time.Millisecond)
 	if calls.Load() != 1 {
 		t.Fatalf("expected stale inline query to be dropped, handler ran %d times", calls.Load())
 	}

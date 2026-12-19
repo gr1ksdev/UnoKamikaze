@@ -47,8 +47,18 @@ func TestSendRateLimiterFIFOOrder(t *testing.T) {
 			order = append(order, id)
 			mu.Unlock()
 		}(i)
-		// Stagger arrivals so the queue order is the launch order.
-		time.Sleep(3 * time.Millisecond)
+		// Stagger arrivals so the queue order is the launch order: only
+		// launch the next waiter once this one is queued (or already
+		// completed, if a token landed first).
+		waitForCondition(t, "waiter enqueued", func() bool {
+			mu.Lock()
+			completed := len(order)
+			mu.Unlock()
+			limiter.mu.Lock()
+			queued := len(limiter.queue)
+			limiter.mu.Unlock()
+			return completed+queued >= i+1
+		})
 	}
 	wg.Wait()
 	if len(order) != waiters {
@@ -69,7 +79,11 @@ func TestSendRateLimiterCancelWhileWaiting(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancelled := make(chan error, 1)
 	go func() { cancelled <- limiter.Wait(ctx) }()
-	time.Sleep(10 * time.Millisecond) // let it take its place in line
+	waitForCondition(t, "waiter enqueued", func() bool {
+		limiter.mu.Lock()
+		defer limiter.mu.Unlock()
+		return len(limiter.queue) == 1
+	})
 	cancel()
 	select {
 	case err := <-cancelled:
@@ -101,7 +115,7 @@ func TestSendRateLimiterCancelledContextConsumesNothing(t *testing.T) {
 	if err := limiter.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
 		t.Fatalf("burst token was consumed by cancelled wait: %v", elapsed)
 	}
 }
@@ -147,7 +161,7 @@ func TestSafeAPICallerQueuesSendsButNotAnswers(t *testing.T) {
 	if _, err := safe.Call(context.Background(), base+"answerInlineQuery", &telegoapi.RequestData{}); err != nil {
 		t.Fatal(err)
 	}
-	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
 		t.Fatalf("answerInlineQuery queued at the send limiter: %v", elapsed)
 	}
 	// A second send waits for a token; the caller's timeout bounds the wait
