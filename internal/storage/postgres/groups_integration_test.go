@@ -79,16 +79,18 @@ func TestUpdatedDefaultMigrationPreservesExistingGroups(t *testing.T) {
 	}
 
 	// Caso B (pré-0008): grupo histórico criado com o default anterior (Legacy).
-	beforeLegacy, err := s.GetOrCreateGroupConfig(ctx, 100)
-	if err != nil || beforeLegacy.RankingSystem != groups.Legacy {
+	// Seed via SQL puro: o repositório atual já seleciona colunas de migrations
+	// posteriores (ex.: swap_hands da 0018), que ainda não existem neste schema.
+	if _, err := s.pool.Exec(ctx, `INSERT INTO group_configs(chat_id) VALUES(100)`); err != nil {
 		t.Fatal("historical legacy group fixture", err)
 	}
+	beforeLegacy := groups.Config{ChatID: 100, RankingSystem: groups.Legacy, Revision: 1}
 
 	// Caso C (pré-0008): grupo histórico configurado explicitamente com Updated.
-	beforeUpdated, err := s.SetRankingSystem(ctx, 200, groups.Updated)
-	if err != nil || beforeUpdated.RankingSystem != groups.Updated {
+	if _, err := s.pool.Exec(ctx, `INSERT INTO group_configs(chat_id,ranking_system) VALUES(200,$1)`, string(groups.Updated)); err != nil {
 		t.Fatal("historical updated group fixture", err)
 	}
+	beforeUpdated := groups.Config{ChatID: 200, RankingSystem: groups.Updated, Revision: 1}
 
 	// Aplicar migration 0008.
 	if err := s.Migrate(ctx); err != nil {
