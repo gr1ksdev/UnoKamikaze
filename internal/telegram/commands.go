@@ -661,10 +661,12 @@ func startGame(ctx context.Context, svc *game.Service, bot BotAPI, actorID uno.P
 }
 
 // sendStartFlow posts the normal game-start message: a short announcement and
-// whose turn it is. The top-card sticker is sent separately by startGame.
+// whose decision is pending — the turn, or the colour choice when the
+// opening card is a wild. The top-card sticker is sent separately by
+// startGame.
 func sendStartFlow(ctx context.Context, bot BotAPI, renderer *Renderer, chatID game.ChatID, view game.PublicGameView) {
 	text := "🚀 <b>Partida iniciada!</b>"
-	if turn := renderer.RenderTurn(view); turn != "" {
+	if turn := renderer.RenderDecision(view); turn != "" {
 		text += "\n\n" + turn
 	}
 	params := &telego.SendMessageParams{
@@ -698,7 +700,7 @@ func (h *CommandHandler) handleIniciar(ctx context.Context, actorID uno.PlayerID
 	if err != nil {
 		switch {
 		case errors.Is(err, game.ErrForbidden):
-			h.reply(ctx, int64(chatID), "⚠️ Apenas o responsável pela partida pode iniciá-la.", nil)
+			h.reply(ctx, int64(chatID), "⚠️ Apenas jogadores inscritos podem iniciar a partida. Use "+commandName(cmdJoin)+" para entrar.", nil)
 		case errors.Is(err, uno.ErrNotEnoughPlayers):
 			h.reply(ctx, int64(chatID), "⚠️ São necessários pelo menos 2 jogadores inscritos para iniciar.", nil)
 		default:

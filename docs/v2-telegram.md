@@ -5,12 +5,14 @@
 - **Comandos ingleses, textos portugueses.** O menu do Telegram é registrado
   nos escopos default/privado/grupo apenas com nomes ingleses e descrições em
   português; não há mais override por chat nem comandos em português.
-- **Troca de mãos com decisão da vítima.** Ao escolher alvo e cor da 🔀, o grupo
-  recebe `🎨 Escolhendo a cor...` + `Vez de:`. A vítima abre `@bot` e vê o sticker
-  de passar (`PassHand`) primeiro, as cartas próprias em stickers — o 🚫 da cor
-  bloqueia (`BlockSwap`) — e as demais em cinza. A janela é silenciosa no grupo
-  quanto à mão da vítima: o turno anunciado é o do próximo jogador. O timeout
-  completa a troca (`AllowSwap`).
+- **Troca de mãos com decisão da vítima.** O narrador chama cada decisão pelo
+  nome, sem linha de vez redundante: escolha do alvo, escolha da cor e a
+  vítima na janela (`🔀 Ciclano, entregue sua mão ou bloqueie a troca:`). A
+  vítima abre `@bot` e vê o sticker de passar (`PassHand`) primeiro, as cartas
+  próprias em stickers — o 🚫 da cor bloqueia (`BlockSwap`) — e as demais em
+  cinza. A janela é silenciosa no grupo quanto à mão da vítima: abre tenha ou
+  não ela o 🚫, e nenhuma mensagem cita a carta de bloqueio nem a cor dela. O
+  timeout completa a troca (`AllowSwap`).
 - **`/stats` com pré-carregamento.** O comando recebe `⏳ Gerando seu card...`
   em resposta; a mensagem é apagada quando o card (ou fallback) chega. Card e
   aviso respondem ao mesmo comando, e o `file_id` em cache evita reupload.
@@ -421,9 +423,9 @@ Quando `cache_time` é 0, o encoder padrão omite o campo, fazendo o Telegram ad
      - Verificar: O bot atualiza o lobby com 1/10 jogadores inscritos.
    - Jogador 3 digita: `/join`
      - Verificar: O bot atualiza o lobby com 2/10 jogadores inscritos.
-   - Jogador 2 tenta `/start`
-     - Verificar: O bot recusa informando que apenas o responsável (Jogador 1) pode iniciar.
-   - Jogador 1 digita: `/start`
+   - Um espectador (não inscrito) tenta `/start`
+     - Verificar: O bot recusa informando que apenas jogadores inscritos podem iniciar.
+   - Jogador 2 digita: `/start` (qualquer inscrito pode iniciar, mesmo sem o responsável)
      - Verificar: O bot anuncia o início da partida, exibe a carta do topo, o jogador da vez e anexa os botões `🃏 Suas cartas` e `🔄 Atualizar estado`.
 
 3. **Fluxo de Jogada via Inline**:

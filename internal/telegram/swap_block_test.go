@@ -89,24 +89,35 @@ func TestSwapBlockMenuShowsCardsAndProtectsTokens(t *testing.T) {
 		t.Fatal("target's card leaked to the attacker")
 	}
 
-	// The victim is never named as the decision holder: only the player whose
-	// turn resumes gets a real mention, and no message names the Skip card.
-	for _, id := range []uno.PlayerID{1, 2} {
+	// The victim is called to decide with a real mention: they were already
+	// named publicly when chosen and the window opens with or without the
+	// Skip, so this reveals nothing about their hand. The attacker and the
+	// next player get no real mention during the window, and no message
+	// names the Skip card or its colour.
+	if !strings.Contains(renderer.PlayerLink(2, view.Public), "id=2") {
+		t.Fatal("the victim should be mentioned as the decision holder")
+	}
+	for _, id := range []uno.PlayerID{1, 3} {
 		if !strings.Contains(renderer.PlayerLink(id, view.Public), "id=999") {
 			t.Fatalf("block window exposed a real mention for %d", id)
 		}
-	}
-	if !strings.Contains(renderer.PlayerLink(3, view.Public), "id=3") {
-		t.Fatal("the next player should be mentioned as the turn holder")
 	}
 	offer := renderer.RenderActionConfirmation(1, uno.Action{Type: uno.ChooseColor, Color: uno.Red}, game.Outcome{
 		View:   view.Public,
 		Events: []uno.Event{{Type: uno.SwapBlockRequired, PlayerID: 2, Color: uno.Red}},
 	})
-	if !strings.Contains(offer, "Vez de:") || !strings.Contains(offer, "Next") || strings.Contains(offer, "bloquear") {
-		t.Fatalf("wrong turn message: %s", offer)
+	if !strings.Contains(offer, "Victim</a>, entregue sua mão ou bloqueie a troca:") ||
+		strings.Contains(offer, "Vez de:") || strings.Contains(offer, "Next") ||
+		strings.Contains(offer, "🚫") || strings.Contains(offer, "Vermelho") {
+		t.Fatalf("wrong block-window message: %s", offer)
 	}
-	if state := renderer.RenderPublicState(view.Public); strings.Contains(state, "bloquear") || !strings.Contains(state, "Vez de:") || !strings.Contains(state, "Next") {
+	// The detailed state names the same decider as the group announcement,
+	// without citing the block card or its colour and without calling the
+	// next player.
+	if state := renderer.RenderPublicState(view.Public); !strings.Contains(state, "Aguardando") ||
+		!strings.Contains(state, "Victim</a> entregar a mão ou bloquear a troca!") ||
+		strings.Contains(state, "Vez de:") || strings.Contains(state, "Next") ||
+		strings.Contains(state, "🚫") || strings.Contains(state, "Vermelho") {
 		t.Fatalf("wrong public state: %s", state)
 	}
 	blocked := renderer.RenderActionConfirmation(2, uno.Action{Type: uno.BlockSwap}, game.Outcome{
@@ -175,12 +186,85 @@ func TestSwapTargetSelectionAnnouncesTheColorStep(t *testing.T) {
 		View:   view,
 		Events: []uno.Event{{Type: uno.ColorChoiceRequired, PlayerID: 1}},
 	}
-	// The target-selection action itself only announces the pending colour.
+	// The target-selection action itself only announces the pending colour,
+	// in the same format as a wild, without a redundant turn line.
 	text := r.RenderActionConfirmation(1, uno.Action{Type: uno.ChoosePlayer, TargetID: 2}, out)
-	if !strings.Contains(text, "🎨 Escolhendo a cor...") || !strings.Contains(text, "Vez de:") {
+	if !strings.Contains(text, "🎨 ") || !strings.Contains(text, ", escolha uma cor:") || strings.Contains(text, "Vez de:") {
 		t.Fatalf("missing colour-step message: %s", text)
 	}
 	if !strings.Contains(r.PlayerLink(1, view), "id=1") {
 		t.Fatal("wrong mention for the colour chooser")
+	}
+}
+
+// TestSwapFlowNarratorCallsEveryDecision walks the whole swap flow and pins
+// the narrator message at each step: every pending decision is called by
+// name, with no redundant turn line, until the turn resumes.
+func TestSwapFlowNarratorCallsEveryDecision(t *testing.T) {
+	r := NewRenderer(nil)
+	r.SetBotID(999)
+	r.userCache.Put(1, "Alice", "")
+	r.userCache.Put(2, "Bob", "")
+	r.userCache.Put(3, "Next", "")
+	base := game.PublicGameView{GameID: "g", ChatID: -100, Revision: 7, CurrentTurn: 1}
+
+	// Playing the swap card asks for the target (or keeping the hand).
+	v := base
+	v.Phase = uno.ChoosingPlayer
+	v.PlayerChooserID = 1
+	text := r.RenderActionConfirmation(1, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v})
+	if !strings.Contains(text, "🔀 ") || !strings.Contains(text, "Alice</a>, escolha com quem trocar (ou mantenha a mão):") ||
+		strings.Contains(text, "Vez de:") || !strings.Contains(text, "id=1") {
+		t.Fatalf("wrong target-choice message: %s", text)
+	}
+
+	// Choosing a target — or keeping the hand — asks for the colour.
+	v = base
+	v.Phase = uno.ChoosingColor
+	v.ColorChooserID = 1
+	v.SwapPending = true
+	for _, action := range []uno.Action{
+		{Type: uno.ChoosePlayer, TargetID: 2},
+		{Type: uno.KeepHand},
+	} {
+		text = r.RenderActionConfirmation(1, action, game.Outcome{View: v})
+		if !strings.Contains(text, "Alice</a>, escolha uma cor:") || strings.Contains(text, "Vez de:") {
+			t.Fatalf("wrong colour-choice message for %v: %s", action.Type, text)
+		}
+	}
+
+	// Choosing the colour opens the block window and calls the target.
+	v = base
+	v.Phase = uno.BlockingSwap
+	v.ColorChooserID = 1
+	v.BlockTargetID = 2
+	v.BlockTurnID = 3
+	v.BlockColor = uno.Red
+	text = r.RenderActionConfirmation(1, uno.Action{Type: uno.ChooseColor, Color: uno.Red}, game.Outcome{
+		View:   v,
+		Events: []uno.Event{{Type: uno.SwapBlockRequired, PlayerID: 2, TargetID: 1, Color: uno.Red}},
+	})
+	if !strings.Contains(text, "Bob</a>, entregue sua mão ou bloqueie a troca:") ||
+		strings.Contains(text, "Vez de:") || !strings.Contains(text, "id=2") {
+		t.Fatalf("wrong block-window message: %s", text)
+	}
+
+	// Either resolution announces the outcome and the resumed turn.
+	v = base
+	v.Phase = uno.TakingTurn
+	v.CurrentTurn = 3
+	passed := r.RenderActionConfirmation(2, uno.Action{Type: uno.PassHand}, game.Outcome{
+		View:   v,
+		Events: []uno.Event{{Type: uno.HandsPassed, PlayerID: 2, TargetID: 1}, {Type: uno.HandsSwapped, PlayerID: 1, TargetID: 2}},
+	})
+	if !strings.Contains(passed, "passou a mão") || !strings.Contains(passed, "Vez de:") || !strings.Contains(passed, "Next") {
+		t.Fatalf("wrong hand-off resolution message: %s", passed)
+	}
+	blocked := r.RenderActionConfirmation(2, uno.Action{Type: uno.BlockSwap}, game.Outcome{
+		View:   v,
+		Events: []uno.Event{{Type: uno.SwapBlocked, PlayerID: 2, TargetID: 1}},
+	})
+	if !strings.Contains(blocked, "bloqueou a troca") || !strings.Contains(blocked, "Vez de:") || !strings.Contains(blocked, "Next") {
+		t.Fatalf("wrong block resolution message: %s", blocked)
 	}
 }

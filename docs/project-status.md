@@ -98,10 +98,9 @@ Ao jogar a 🔀 e escolher vítima e cor, a partida entra na fase `BlockingSwap`
 A vítima decide no menu privado: `PassHand` entrega suas cartas, `BlockSwap`
 gasta o 🚫 da cor escolhida e cancela a troca (com perda da próxima vez).
 A janela abre sempre, tenha ou não a vítima o 🚫. O timeout (`AllowSwap`)
-também completa a troca, para ninguém ficar preso. A janela não publica carta,
-nome da vítima como decididora nem cor do 🚫 — o turno anunciado é o do
-próximo jogador da cadeia. A escolha da cor da 🔀 gera só `🎨 Escolhendo a
-cor...` + `Vez de:`.
+também completa a troca, para ninguém ficar preso. O narrador chama cada
+decisão pelo nome (escolha do alvo, escolha da cor e a vítima na janela),
+sem linha de vez redundante; a janela não publica carta nem cor do 🚫.
 
 ### Card de estatísticas
 

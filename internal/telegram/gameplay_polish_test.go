@@ -216,14 +216,24 @@ func TestConfirmationNarratesDrawSkipAndAccumulatedPenalty(t *testing.T) {
 
 	// While a stacked +4 still waits for its colour choice, the view carries
 	// the effective total (engine 2 + pending 4), so the confirmation after
-	// playing it must already announce 6, directed at the colour chooser.
+	// playing it must already announce 6 and ask the chooser for a colour,
+	// without a redundant turn line.
 	v.Phase = uno.ChoosingColor
 	v.ColorChooserID = 22
 	v.DrawCounter = 6
 	text = plainGameplay(r.RenderActionConfirmation(11, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v}))
-	requireGameplay(t, text, "⚠️ Compra acumulada: 6 cartas\nVez de: Mezi")
+	if text != "⚠️ Compra acumulada: 6 cartas\n🎨 Mezi, escolha uma cor:" {
+		t.Fatalf("unexpected +4 colour-choice message: %s", text)
+	}
 	if strings.Contains(text, "Compra acumulada: 2 cartas") {
 		t.Fatalf("stale pre-stack counter leaked into colour choice: %s", text)
+	}
+
+	// A plain wild asks for the colour with nothing else around it.
+	v.DrawCounter = 0
+	text = plainGameplay(r.RenderActionConfirmation(22, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v}))
+	if text != "🎨 Mezi, escolha uma cor:" {
+		t.Fatalf("unexpected wild colour-choice message: %s", text)
 	}
 	v.Phase = uno.TakingTurn
 
@@ -233,5 +243,29 @@ func TestConfirmationNarratesDrawSkipAndAccumulatedPenalty(t *testing.T) {
 	text = plainGameplay(r.RenderActionConfirmation(11, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v}))
 	if strings.Contains(text, "Compra acumulada") {
 		t.Fatalf("accumulated line leaked into final state: %s", text)
+	}
+}
+
+// A wild flipped as the opening card leaves the first player choosing the
+// colour, so the start announcement asks for it instead of naming a turn.
+// A normal opening keeps the plain turn line. (+4 and swap cards are never
+// flipped as the opening card, so there is no opening draw counter here.)
+func TestStartFlowAsksForColourOnWildOpening(t *testing.T) {
+	r, v := polishFixture()
+	api := newMockBotAPI()
+
+	v.Phase = uno.ChoosingColor
+	v.ColorChooserID = 22
+	v.TopCard = &uno.Card{Color: uno.NoColor, Rank: uno.Wild}
+	sendStartFlow(t.Context(), api, r, -100, v)
+	if got := plainGameplay(api.LastSentMessage()); got != "🚀 Partida iniciada!\n\n🎨 Mezi, escolha uma cor:" {
+		t.Fatalf("unexpected wild-opening start message: %s", got)
+	}
+
+	v.Phase = uno.TakingTurn
+	v.TopCard = &uno.Card{Color: uno.Red, Rank: uno.Four}
+	sendStartFlow(t.Context(), api, r, -100, v)
+	if got := plainGameplay(api.LastSentMessage()); got != "🚀 Partida iniciada!\n\nVez de: Mezi" {
+		t.Fatalf("unexpected normal start message: %s", got)
 	}
 }

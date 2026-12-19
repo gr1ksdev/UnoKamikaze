@@ -179,9 +179,11 @@ func (r *Renderer) PlayerLink(id uno.PlayerID, view game.PublicGameView) string 
 		case uno.ChoosingColor:
 			responsible = view.ColorChooserID
 		case uno.BlockingSwap:
-			// Name the player whose turn resumes after the decision, never the
-			// target holding the Skip card.
-			responsible = view.BlockTurnID
+			// The target was already named publicly when chosen, and the
+			// window opens whether or not they hold the Skip, so calling
+			// them to decide reveals nothing about their hand. The block
+			// card and its colour are still never cited.
+			responsible = view.BlockTargetID
 		}
 		if id > 0 && id == responsible {
 			target = int64(id)
@@ -191,29 +193,33 @@ func (r *Renderer) PlayerLink(id uno.PlayerID, view game.PublicGameView) string 
 }
 
 // RenderLobby returns formatted text for a newly created or joined lobby.
+// The 👑 marks the owner in the player list; any joined player may start.
 func (r *Renderer) RenderLobby(view game.PublicGameView) string {
 	var sb strings.Builder
-	sb.WriteString("🎮 <b>Partida de UNO</b>\n\n")
-	sb.WriteString(fmt.Sprintf("Responsável: %s\n\n", r.PlayerLink(view.OwnerID, view)))
+	sb.WriteString(fmt.Sprintf("🎮 <b>Partida de UNO</b> · %d/10 jogadores\n\n", len(view.Players)))
 
-	sb.WriteString(fmt.Sprintf("Jogadores inscritos (%d/10):\n", len(view.Players)))
 	if len(view.Players) == 0 {
 		sb.WriteString("<i>Nenhum jogador inscrito ainda.</i>\n")
 	} else {
 		for i, p := range view.Players {
-			sb.WriteString(fmt.Sprintf("%d. %s\n", i+1, r.PlayerLink(p.ID, view)))
+			sb.WriteString(fmt.Sprintf("%d. %s", i+1, r.PlayerLink(p.ID, view)))
+			if p.ID == view.OwnerID {
+				sb.WriteString(" 👑")
+			}
+			sb.WriteString("\n")
 		}
 	}
 
-	if view.Locked {
-		sb.WriteString("\n🔒 Esta partida está trancada e não aceita novos jogadores.")
-	} else {
-		sb.WriteString(fmt.Sprintf("\nUse %s para participar.", commandName(cmdJoin)))
-	}
-	if len(view.Players) >= 2 {
-		sb.WriteString(fmt.Sprintf("\nUse %s para começar!", commandName(cmdStart)))
-	} else {
-		sb.WriteString("\n(Mínimo de 2 jogadores para iniciar)")
+	sb.WriteString("\n")
+	switch {
+	case view.Locked && len(view.Players) >= 2:
+		sb.WriteString(fmt.Sprintf("🔒 Partida trancada · %s pra iniciar", commandName(cmdStart)))
+	case view.Locked:
+		sb.WriteString("🔒 Partida trancada · mínimo de 2 jogadores pra iniciar")
+	case len(view.Players) >= 2:
+		sb.WriteString(fmt.Sprintf("%s pra entrar · %s pra iniciar", commandName(cmdJoin), commandName(cmdStart)))
+	default:
+		sb.WriteString(fmt.Sprintf("%s pra entrar · mínimo de 2 jogadores pra iniciar", commandName(cmdJoin)))
 	}
 
 	return sb.String()
@@ -286,9 +292,11 @@ func (r *Renderer) RenderPublicState(view game.PublicGameView) string {
 	case uno.ChoosingColor:
 		sb.WriteString(fmt.Sprintf("🎨 <b>Aguardando %s escolher a cor!</b>\n", r.PlayerLink(view.ColorChooserID, view)))
 	case uno.BlockingSwap:
-		// The block itself is private; only the public turn is announced.
-		if view.BlockTurnID > 0 {
-			sb.WriteString(fmt.Sprintf("Vez de: %s\n", r.PlayerLink(view.BlockTurnID, view)))
+		// The target was already named publicly when chosen and the window
+		// opens whether or not they hold the Skip, so naming them as the
+		// decider reveals nothing about their hand.
+		if view.BlockTargetID > 0 {
+			sb.WriteString(fmt.Sprintf("🔀 <b>Aguardando %s entregar a mão ou bloquear a troca!</b>\n", r.PlayerLink(view.BlockTargetID, view)))
 		}
 	default:
 		if view.CurrentTurn > 0 {
@@ -362,6 +370,25 @@ func (r *Renderer) RenderTurn(view game.PublicGameView) string {
 	return fmt.Sprintf("Vez de: %s", r.PlayerLink(responsible, view))
 }
 
+// RenderDecision names the pending decision directly: asking the decider
+// already says whose decision it is, so a "Vez de" line would only repeat
+// it. It covers wilds and +4s (including a wild flipped as the opening
+// card) and every step of the swap flow: choosing the target, choosing
+// the colour and the block window. With no decision pending it is just
+// the turn line.
+func (r *Renderer) RenderDecision(view game.PublicGameView) string {
+	switch {
+	case view.Phase == uno.ChoosingColor && view.ColorChooserID > 0:
+		return fmt.Sprintf("🎨 %s, escolha uma cor:", r.PlayerLink(view.ColorChooserID, view))
+	case view.Phase == uno.ChoosingPlayer && view.PlayerChooserID > 0:
+		return fmt.Sprintf("🔀 %s, escolha com quem trocar (ou mantenha a mão):", r.PlayerLink(view.PlayerChooserID, view))
+	case view.Phase == uno.BlockingSwap && view.BlockTargetID > 0:
+		return fmt.Sprintf("🔀 %s, entregue sua mão ou bloqueie a troca:", r.PlayerLink(view.BlockTargetID, view))
+	default:
+		return r.RenderTurn(view)
+	}
+}
+
 // RenderActionConfirmation renders the only message posted for an accepted
 // action. The sticker posted by inline mode already shows the card, so the
 // confirmation carries just whose decision is next. A bluff challenge has no
@@ -406,12 +433,6 @@ func (r *Renderer) RenderActionConfirmation(actorID uno.PlayerID, action uno.Act
 			switch ev.Type {
 			case uno.HandsPassed:
 				prefix = fmt.Sprintf("🔄 %s passou a mão para %s!", r.PlayerLink(ev.PlayerID, outcome.View), r.PlayerLink(ev.TargetID, outcome.View))
-			case uno.ColorChoiceRequired:
-				// Choosing a swap target is only the first half of the move:
-				// tell the group the colour decision is still pending.
-				if outcome.View.SwapPending {
-					prefix = "🎨 Escolhendo a cor..."
-				}
 			case uno.SwapBlocked:
 				prefix = fmt.Sprintf("🛡️ %s bloqueou a troca com 🚫 Pular!", r.PlayerLink(ev.PlayerID, outcome.View))
 			case uno.PlayerSkipped:
@@ -441,7 +462,7 @@ func (r *Renderer) RenderActionConfirmation(actorID uno.PlayerID, action uno.Act
 		}
 		return prefix + "\n\n" + final
 	}
-	block := r.RenderTurn(outcome.View)
+	block := r.RenderDecision(outcome.View)
 	if outcome.View.DrawCounter > 0 {
 		word := "cartas"
 		if outcome.View.DrawCounter == 1 {

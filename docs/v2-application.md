@@ -147,7 +147,10 @@ função administrativa do usuário no chat.
 
 - Create exige PlayerID positivo e ChatID não zero.
 - Join/Leave exigem contexto do chat correspondente.
-- Start/Cancel exigem contexto do chat e `Actor.PlayerID == OwnerID`.
+- Start exige contexto do chat e jogador inscrito na partida ou
+  `Actor.PlayerID == OwnerID` (qualquer inscrito pode iniciar, para o lobby
+  nunca travar se o criador não entrar; espectador não inicia). Cancel exige
+  contexto do chat e `Actor.PlayerID == OwnerID` ou admin.
 - Play/Draw/Pass/ChooseColor/ChoosePlayer/CallBluff/PassHand/BlockSwap/AllowSwap aceitam
   ChatID zero para o futuro inline; qualquer ChatID fornecido precisa corresponder ao jogo.
 - ResetChat aceita o responsável da partida ou `ChatAdmin`; nenhum dos dois recebe

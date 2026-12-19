@@ -110,9 +110,11 @@ com as colocações continuam. O estado detalhado fica no `/state`.
 
 ### 🔀 Trocar cartas e bloqueio
 
-A carta **🔀 Trocar cartas** abre uma escolha de vítima; ao selecioná-la, o
-grupo vê `🎨 Escolhendo a cor...` e a vez do escolhedor. Depois da cor, a
-**vítima decide no menu privado**:
+A carta **🔀 Trocar cartas** abre uma escolha de vítima e o narrador chama
+cada decisão pelo nome: `🔀 Fulano, escolha com quem trocar (ou mantenha a
+mão):`, depois `🎨 Fulano, escolha uma cor:` e, após a cor,
+`🔀 Ciclano, entregue sua mão ou bloqueie a troca:`. A **vítima decide no
+menu privado**:
 
 - **➡️ Passar minha mão** — entrega as próprias cartas; o grupo anuncia quem
   passou e as mãos são trocadas.
@@ -131,8 +133,9 @@ ninguém). Grupo com escolha explícita foge do global. A mudança vale da
 **próxima partida** em diante — partida em andamento não muda — e o duelo
 1x1 segue a configuração do grupo onde acontece.
 A janela de decisão é silenciosa quanto às cartas da vítima: o grupo nunca é
-informado sobre quais cartas ela tem. Nenhuma mensagem da janela cita a carta
-de bloqueio; o 🚫 só aparece quando a vítima decide jogá-lo.
+informado sobre quais cartas ela tem, e a janela abre tenha ou não a vítima o
+🚫 da cor. Nenhuma mensagem da janela cita a carta de bloqueio nem a cor dela;
+o 🚫 só aparece quando a vítima decide jogá-lo.
 
 ### Card de estatísticas
 

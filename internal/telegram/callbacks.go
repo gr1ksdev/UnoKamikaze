@@ -138,6 +138,20 @@ func (h *CallbackHandler) handleStartCallback(ctx context.Context, cq *telego.Ca
 		answer("⚠️ A partida já foi iniciada!", true)
 		return
 	}
+	// Same rule as the /start command: joined players (and the owner) may
+	// start; spectators may not.
+	actorID := uno.PlayerID(cq.From.ID)
+	joined := actorID == view.OwnerID
+	for _, p := range view.Players {
+		if p.ID == actorID && p.Status == uno.Playing {
+			joined = true
+			break
+		}
+	}
+	if !joined {
+		answer("⚠️ Apenas jogadores inscritos podem iniciar a partida. Use "+commandName(cmdJoin)+" para entrar.", true)
+		return
+	}
 	if len(view.Players) < 2 {
 		answer("⚠️ São necessários pelo menos 2 jogadores inscritos para iniciar.", true)
 		return
@@ -146,6 +160,8 @@ func (h *CallbackHandler) handleStartCallback(ctx context.Context, cq *telego.Ca
 	outcome, err := startGame(ctx, h.service, h.bot, uno.PlayerID(cq.From.ID), chatID, view.GameID, view.Revision)
 	if err != nil {
 		switch {
+		case errors.Is(err, game.ErrForbidden):
+			answer("⚠️ Apenas jogadores inscritos podem iniciar a partida. Use "+commandName(cmdJoin)+" para entrar.", true)
 		case errors.Is(err, uno.ErrStaleRevision):
 			answer("⚠️ A partida mudou. Abra o estado novamente.", true)
 		default:

@@ -62,8 +62,10 @@ func TestSwapChoiceMenuFiltersTargetsAndProtectsTokens(t *testing.T) {
 	if len(waiting) != 2 || !strings.HasPrefix(waiting[0].(*telego.InlineQueryResultArticle).ID, "wait_") {
 		t.Fatal(waiting)
 	}
+	// While the target choice is pending, the narrator calls the chooser
+	// directly instead of a redundant turn line.
 	confirmation := renderer.RenderActionConfirmation(1, uno.Action{Type: uno.ChoosePlayer, TargetID: 2}, game.Outcome{View: view.Public})
-	if !strings.Contains(confirmation, "Vez de:") {
+	if !strings.Contains(confirmation, "escolha com quem trocar (ou mantenha a mão):") || strings.Contains(confirmation, "Vez de:") {
 		t.Fatal(confirmation)
 	}
 	if !strings.Contains(renderer.PlayerLink(1, view.Public), "id=1") || !strings.Contains(renderer.PlayerLink(2, view.Public), "id=999") {

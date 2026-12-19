@@ -256,9 +256,25 @@ func authorize(entry *managedGame, actor Actor, kind uno.ActionType) error {
 		return ErrForbidden
 	}
 	switch kind {
-	case uno.JoinGame, uno.LeaveGame, uno.StartGame:
+	case uno.JoinGame, uno.LeaveGame:
 		if actor.ChatID == 0 {
 			return ErrForbidden
+		}
+	case uno.StartGame:
+		// Any joined player may start, so a lobby whose creator never
+		// joined (or went away) is never stuck; the owner keeps the right
+		// even without joining. Spectators cannot start other people's
+		// game.
+		if actor.ChatID == 0 {
+			return ErrForbidden
+		}
+		// Duels keep their own rule: any group member may press Jogar once
+		// both duelists are in.
+		if entry.kind != KindX1 && actor.PlayerID != entry.ownerID {
+			player := entry.engine.Snapshot().Player(actor.PlayerID)
+			if player == nil || player.Status != uno.Playing {
+				return ErrForbidden
+			}
 		}
 	case uno.CancelGame:
 		if actor.ChatID == 0 || (!actor.ChatAdmin && actor.PlayerID != entry.ownerID && actor.PlayerID != entry.creatorID) {
