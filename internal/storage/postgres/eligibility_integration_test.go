@@ -204,7 +204,9 @@ func TestEligibilityMigrationPreservesHistoricalPending(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err = s.GetOrCreateGroupConfig(ctx, 42); err != nil {
+	// Seed via SQL puro: o repositório atual já seleciona colunas de migrations
+	// posteriores (ex.: swap_hands da 0018), ainda inexistentes neste schema.
+	if _, err = s.pool.Exec(ctx, `INSERT INTO group_configs(chat_id) VALUES(42)`); err != nil {
 		t.Fatal(err)
 	}
 	raw := eligibleResult(t, groups.Legacy, 2, 1, "completed")
