@@ -147,7 +147,9 @@ func TestInlineHandler_PlayTurn_DrawAndPlayCard(t *testing.T) {
 	})
 
 	// Wait for dispatcher chat queue to execute task
-	time.Sleep(100 * time.Millisecond)
+	waitForCondition(t, "turn confirmation message", func() bool {
+		return strings.Contains(mockAPI.LastSentMessage(), "Vez de:")
+	})
 
 	lastMsg := mockAPI.LastSentMessage()
 	if !strings.Contains(lastMsg, "Vez de:") {
@@ -193,7 +195,9 @@ func TestInlineHandler_StaleRevisionRejection(t *testing.T) {
 		InlineMessageID: "inl_stale_1",
 	})
 
-	time.Sleep(100 * time.Millisecond)
+	waitForCondition(t, "stale selection notice", func() bool {
+		return strings.Contains(mockAPI.LastSentMessage(), "Seleção antiga")
+	})
 
 	lastMsg := mockAPI.LastSentMessage()
 	if !strings.Contains(lastMsg, "Seleção antiga") {
@@ -581,7 +585,9 @@ func TestInlineHandler_UnoAnnouncedReaction(t *testing.T) {
 					From:     telego.User{ID: int64(curr), FirstName: "UnoPlayer"},
 				})
 
-				time.Sleep(150 * time.Millisecond)
+				waitForCondition(t, "UNO reaction", func() bool {
+					return len(mockAPI.GetSentReactions()) > 0
+				})
 
 				reactions := mockAPI.GetSentReactions()
 				if len(reactions) == 0 {
@@ -903,7 +909,9 @@ func TestRejectedPlayPostsOnlyTheGameState(t *testing.T) {
 		ResultID: token,
 		From:     telego.User{ID: int64(other), FirstName: "Other"},
 	})
-	time.Sleep(100 * time.Millisecond)
+	waitForCondition(t, "rejection state message", func() bool {
+		return strings.Contains(api.LastSentMessage(), "🃏 Topo:")
+	})
 
 	msg := api.LastSentMessage()
 	t.Logf("rejection message:\n%s", msg)

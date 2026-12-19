@@ -31,7 +31,11 @@ func TestBot_StartupChecks(t *testing.T) {
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	done2 := make(chan error, 1)
 	go func() { done2 <- bot2.Run(ctx2) }()
-	time.Sleep(25 * time.Millisecond)
+	waitForCondition(t, "existing webhook deletion", func() bool {
+		mockAPI2.mu.Lock()
+		defer mockAPI2.mu.Unlock()
+		return len(mockAPI2.DeleteWebhookCalls) == 1
+	})
 	cancel2()
 	if err := <-done2; err != nil {
 		t.Fatalf("polling with existing webhook: %v", err)
@@ -51,7 +55,11 @@ func TestBot_RemovesLanguageCommandShadow(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- bot.Run(ctx) }()
-	time.Sleep(50 * time.Millisecond)
+	waitForCondition(t, "language command shadow removal", func() bool {
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		return slices.Contains(api.DeletedCommandLanguages, "pt")
+	})
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
@@ -75,7 +83,9 @@ func TestBot_RunAndShutdown(t *testing.T) {
 	}()
 
 	// Wait for startup and commands registration
-	time.Sleep(50 * time.Millisecond)
+	waitForCondition(t, "command registrations", func() bool {
+		return len(mockAPI.GetCommandRegistrations()) == 3
+	})
 
 	registrations := mockAPI.GetCommandRegistrations()
 	if len(registrations) != 3 {
@@ -119,7 +129,9 @@ func TestBot_RunAndShutdown(t *testing.T) {
 		},
 	}
 
-	time.Sleep(50 * time.Millisecond)
+	waitForCondition(t, "/newgame reply", func() bool {
+		return mockAPI.LastSentMessage() != ""
+	})
 
 	lastMsg := mockAPI.LastSentMessage()
 	if lastMsg == "" {
