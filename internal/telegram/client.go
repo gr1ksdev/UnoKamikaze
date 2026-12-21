@@ -260,6 +260,16 @@ func (s *SafeAPICaller) Call(ctx context.Context, url string, data *telegoapi.Re
 		if retryAfter <= 0 {
 			return resp, nil
 		}
+
+		// answerInlineQuery/answerCallbackQuery answer a client interaction
+		// with a deadline of a few seconds: sleeping retry_after and then
+		// answering is indistinguishable from not answering, because the
+		// query already expired on the client. Fail fast instead; the
+		// inline handler retries once with article results, and a callback
+		// simply shows its error. The 429 above is still logged.
+		if method == "answerInlineQuery" || method == "answerCallbackQuery" {
+			return resp, nil
+		}
 		delay := time.Duration(retryAfter) * time.Second
 
 		// getUpdates is the only method where waiting the full retry_after is

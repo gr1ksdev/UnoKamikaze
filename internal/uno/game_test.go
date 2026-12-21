@@ -371,8 +371,14 @@ func TestDrawAndPass(t *testing.T) {
 			apply(t, g, Action{Type: DrawCard, PlayerID: 1})
 			s := g.Snapshot()
 			if !playableDraw {
-				if s.CurrentPlayerID != 2 || s.DrawnCardID != "" {
-					t.Fatal("unplayable draw retained turn")
+				// Drawing never passes on its own, even with no play:
+				// the turn stays until the player passes manually.
+				if s.CurrentPlayerID != 1 || s.DrawnCardID == "" {
+					t.Fatal("unplayable draw should keep the turn with a drawn marker")
+				}
+				apply(t, g, Action{Type: PassTurn, PlayerID: 1})
+				if g.Snapshot().CurrentPlayerID != 2 {
+					t.Fatal("manual pass after unplayable draw")
 				}
 				return
 			}
@@ -400,8 +406,14 @@ func TestDrawAndPass(t *testing.T) {
 func TestDrawnFourChecksWholeHand(t *testing.T) {
 	g := scenario(t, ClassicRules(), [][]Card{{card(Red, One)}, {card(Blue, Five)}}, card(Red, Five), []Card{card(NoColor, WildDrawFour)})
 	apply(t, g, Action{Type: DrawCard, PlayerID: 1})
+	// The drawn +4 is illegal (active color in hand), but drawing never
+	// passes on its own: the player passes manually.
+	if g.Snapshot().CurrentPlayerID != 1 {
+		t.Fatal("drawn illegal +4 should keep the turn until manual pass")
+	}
+	apply(t, g, Action{Type: PassTurn, PlayerID: 1})
 	if g.Snapshot().CurrentPlayerID != 2 {
-		t.Fatal("drawn illegal +4 should end turn")
+		t.Fatal("manual pass after drawn illegal +4")
 	}
 }
 
@@ -851,7 +863,7 @@ func TestV1AllowWildDrawFourAlways(t *testing.T) {
 	}
 }
 
-func TestVoluntaryDrawUnplayablePassesTurnAutomatically(t *testing.T) {
+func TestVoluntaryDrawUnplayableKeepsTurnUntilManualPass(t *testing.T) {
 	// Top card is Red Five.
 	// Player 1 has Blue Two and Green Three. Deck top is Yellow Four.
 	// None of Player 1's cards or the drawn card match.
@@ -859,15 +871,21 @@ func TestVoluntaryDrawUnplayablePassesTurnAutomatically(t *testing.T) {
 	deck := []Card{card(Yellow, Four), card(Blue, Nine)}
 	g := scenario(t, BotRules(), hands, card(Red, Five), deck)
 
-	// Player 1 draws 1 card. It is not playable, so the turn passes on its own
-	// (no manual PassTurn needed) and the drawn marker is cleared.
+	// Player 1 draws 1 card. It is not playable, but the turn never passes
+	// on its own: it stays with Player 1, drawn marker set, until the
+	// player passes manually.
 	apply(t, g, Action{Type: DrawCard, PlayerID: 1})
 	s := g.Snapshot()
-	if s.CurrentPlayerID != 2 {
-		t.Fatalf("expected turn to advance to Player 2 after unplayable draw, got %d", s.CurrentPlayerID)
+	if s.CurrentPlayerID != 1 {
+		t.Fatalf("expected turn to stay with Player 1 after unplayable draw, got %d", s.CurrentPlayerID)
 	}
-	if s.DrawnCardID != "" {
-		t.Fatal("expected DrawnCardID to be cleared after automatic pass")
+	if s.DrawnCardID == "" {
+		t.Fatal("expected DrawnCardID marker after draw")
+	}
+	apply(t, g, Action{Type: PassTurn, PlayerID: 1})
+	s = g.Snapshot()
+	if s.CurrentPlayerID != 2 || s.DrawnCardID != "" {
+		t.Fatalf("expected manual pass to advance to Player 2 and clear the marker: %+v", s)
 	}
 }
 
@@ -895,6 +913,85 @@ func TestVoluntaryDrawRestrictsPlayToDrawnCard(t *testing.T) {
 	}
 	if s.DrawnCardID != "" {
 		t.Fatal("expected DrawnCardID to be cleared after playing")
+	}
+}
+
+func TestDrawNeverPassesTurnAutomatically(t *testing.T) {
+	freePlay := BotRules()
+	freePlay.FreePlayAfterDraw = true
+
+	// Whatever the rules and whatever was drawn, drawing keeps the turn
+	// with the player: playing (when possible) or passing is always a
+	// manual decision.
+	tests := []struct {
+		name  string
+		rules Rules
+		hand  []Card
+		top   Card
+		deck  []Card
+	}{
+		{
+			name:  "official flow, drawn card unplayable",
+			rules: BotRules(),
+			hand:  []Card{card(Blue, Two), card(Green, Three)},
+			top:   card(Red, Five),
+			deck:  []Card{card(Yellow, Four), card(Blue, Nine)},
+		},
+		{
+			name:  "official flow, drawn card playable",
+			rules: BotRules(),
+			hand:  []Card{card(Blue, Two), card(Green, Three)},
+			top:   card(Red, Five),
+			deck:  []Card{card(Red, Four), card(Blue, Nine)},
+		},
+		{
+			name:  "free play, nothing in hand matches",
+			rules: freePlay,
+			hand:  []Card{card(Blue, Two), card(Green, Three)},
+			top:   card(Red, Five),
+			deck:  []Card{card(Yellow, Four), card(Blue, Nine)},
+		},
+		{
+			name:  "free play, drawn card dead but older card playable",
+			rules: freePlay,
+			hand:  []Card{card(Red, Two), card(Blue, Three)},
+			top:   card(Red, Five),
+			deck:  []Card{card(Yellow, Four), card(Blue, Nine)},
+		},
+		{
+			name:  "free play, wild blocked by NoWildOnWild",
+			rules: freePlay, // BotRules has NoWildOnWild on
+			hand:  []Card{card(Blue, Two), card(NoColor, Wild)},
+			top:   card(NoColor, Wild),
+			deck:  []Card{card(Yellow, Four), card(Blue, Nine)},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			hands := [][]Card{tc.hand, {card(Blue, One)}}
+			g := scenario(t, tc.rules, hands, tc.top, tc.deck)
+			r := apply(t, g, Action{Type: DrawCard, PlayerID: 1})
+			s := g.Snapshot()
+			if s.CurrentPlayerID != 1 || s.DrawnCardID == "" {
+				t.Fatalf("expected Player 1 to keep the turn with a drawn marker: %+v", s)
+			}
+			var sawDrawn bool
+			for _, e := range r.Events {
+				if e.Type == TurnChanged {
+					t.Fatalf("draw emitted TurnChanged: %+v", r.Events)
+				}
+				sawDrawn = sawDrawn || e.Type == CardsDrawn
+			}
+			if !sawDrawn {
+				t.Fatalf("expected CardsDrawn event, got %+v", r.Events)
+			}
+			// The manual pass is always available after drawing.
+			apply(t, g, Action{Type: PassTurn, PlayerID: 1})
+			s = g.Snapshot()
+			if s.CurrentPlayerID != 2 || s.DrawnCardID != "" {
+				t.Fatalf("expected manual pass to advance to Player 2 and clear the marker: %+v", s)
+			}
+		})
 	}
 }
 

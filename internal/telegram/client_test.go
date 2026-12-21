@@ -259,3 +259,47 @@ func TestSafeAPICaller_RedactsTokenFromNetworkError(t *testing.T) {
 		t.Fatal("redacted error must preserve errors.Is")
 	}
 }
+
+// Deadline-bound answers must not sleep retry_after: by the time the wait
+// ends the inline query / callback already expired on the client, so the
+// 429 is returned immediately for the caller to handle (inline fallback,
+// callback error) instead of answering late.
+func TestSafeAPICaller_NoSleep429ForDeadlineMethods(t *testing.T) {
+	for _, method := range []string{"answerInlineQuery", "answerCallbackQuery"} {
+		t.Run(method, func(t *testing.T) {
+			caller := &mockCaller{
+				fn: func(ctx context.Context, url string, data *telegoapi.RequestData) (*telegoapi.Response, error) {
+					return &telegoapi.Response{
+						Ok: false,
+						Error: &telegoapi.Error{
+							ErrorCode:   http.StatusTooManyRequests,
+							Description: "Too Many Requests",
+							Parameters:  &telegoapi.ResponseParameters{RetryAfter: 1},
+						},
+					}, nil
+				},
+			}
+
+			safe := NewSafeAPICaller(caller, nil)
+			slept := false
+			safe.sleeper = func(ctx context.Context, d time.Duration) error {
+				slept = true
+				return nil
+			}
+
+			resp, err := safe.Call(context.Background(), "https://api.telegram.org/bot123/"+method, &telegoapi.RequestData{})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if resp.Ok {
+				t.Errorf("expected Ok: false")
+			}
+			if slept {
+				t.Errorf("sleeper should not be called for %s on 429", method)
+			}
+			if len(caller.calls) != 1 {
+				t.Errorf("expected exactly 1 attempt, got %d", len(caller.calls))
+			}
+		})
+	}
+}

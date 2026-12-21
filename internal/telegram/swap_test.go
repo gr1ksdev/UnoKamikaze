@@ -84,7 +84,10 @@ func TestSwapChoiceMenuFiltersTargetsAndProtectsTokens(t *testing.T) {
 // A bounded number of draws ensures the draw pile retains enough cards for late joins.
 func readyToSwap(t *testing.T, svc *game.Service) (game.PublicGameView, uno.CardID) {
 	t.Helper()
-	for attempt := 0; attempt < 5; attempt++ {
+	// The shuffle is random, so finding a playable swap card is
+	// probabilistic; 20 fresh games make exhaustion negligible while the
+	// common case still returns from the first game.
+	for attempt := 0; attempt < 20; attempt++ {
 		chatID := game.ChatID(-901 - int64(attempt)*10)
 		v := createStartedGame(t, svc, chatID, uno.CaseiroRules())
 		cardsDrawn := 0
@@ -297,8 +300,8 @@ func TestSwapUnavailableUsesGreyStickerWithoutAction(t *testing.T) {
 		}
 		view = out.View
 	}
-	// Drawing an unplayable card passes the turn automatically; only pass
-	// explicitly if it is still this player's turn.
+	// Drawing never passes the turn on its own; pass explicitly so the
+	// swap card is viewed on a later turn.
 	if view.CurrentTurn == actor {
 		out, err := svc.Apply(t.Context(), game.Actor{PlayerID: actor}, view.GameID, uno.Action{
 			Type: uno.PassTurn, PlayerID: actor, Revision: view.Revision,

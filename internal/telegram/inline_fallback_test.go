@@ -15,6 +15,35 @@ import (
 func TestInlineQueryFallsBackToArticlesOnDocumentInvalid(t *testing.T) {
 	api := newMockBotAPI()
 	api.inlineQueryErr = errors.New(`telego: answerInlineQuery: api: 400 "Bad Request: DOCUMENT_INVALID"`)
+	assertArticleFallback(t, api)
+}
+
+// Any error answering the inline query — flood, transient API failure, not
+// just DOCUMENT_INVALID — retries once with text articles so the player
+// still sees a hand.
+func TestInlineQueryFallsBackToArticlesOnAnyError(t *testing.T) {
+	api := newMockBotAPI()
+	api.inlineQueryErr = errors.New(`telego: answerInlineQuery: api: 429 "Too Many Requests: retry after 3"`)
+	assertArticleFallback(t, api)
+}
+
+// When the fallback also fails (expired query, transport down) the handler
+// stops after the single retry instead of looping on a dead query.
+func TestInlineQueryFallbackFailureDoesNotLoop(t *testing.T) {
+	api := newMockBotAPI()
+	api.inlineQueryErr = errors.New("connection reset by peer")
+	api.inlineQueryAlwaysErr = true
+	h, idle := inlineFallbackSetup(t, api)
+
+	h.HandleInlineQuery(context.Background(), &telego.InlineQuery{ID: "q1", From: telego.User{ID: int64(idle), FirstName: "Jogador"}})
+
+	if len(api.AnsweredInlines) != 2 {
+		t.Fatalf("expected first attempt plus one fallback, got %d answers", len(api.AnsweredInlines))
+	}
+}
+
+func inlineFallbackSetup(t *testing.T, api *mockBotAPI) (*InlineHandler, uno.PlayerID) {
+	t.Helper()
 	svc, _ := game.NewService()
 	h := NewInlineHandler(api, svc, NewRenderer(NewUserCache(100)), NewTokenStore(100, 10, time.Now, nil), time.Minute, nil, nil)
 
@@ -32,6 +61,12 @@ func TestInlineQueryFallsBackToArticlesOnDocumentInvalid(t *testing.T) {
 	if view.CurrentTurn == 2 {
 		idle = 1
 	}
+	return h, idle
+}
+
+func assertArticleFallback(t *testing.T, api *mockBotAPI) {
+	t.Helper()
+	h, idle := inlineFallbackSetup(t, api)
 
 	h.HandleInlineQuery(context.Background(), &telego.InlineQuery{ID: "q1", From: telego.User{ID: int64(idle), FirstName: "Jogador"}})
 

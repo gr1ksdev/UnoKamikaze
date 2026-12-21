@@ -155,3 +155,45 @@ func TestCachedRepositoryGlobalTTLAndWriteThrough(t *testing.T) {
 		t.Fatalf("global fetched %d times after TTL, want 2", repo.globalGets)
 	}
 }
+
+// The per-group maps are capped: inserting beyond the cap evicts (expired
+// first for configs) instead of growing forever, and an evicted group just
+// costs one more repository round trip — semantics do not change.
+func TestCachedRepositoryMapsAreCapped(t *testing.T) {
+	repo := &countingRepo{config: Defaults(42)}
+	cache := NewCachedRepository(repo)
+	cache.maxEntries = 8
+	ctx := t.Context()
+
+	for chatID := int64(1); chatID <= 64; chatID++ {
+		if _, err := cache.GetOrCreateGroupConfig(ctx, chatID); err != nil {
+			t.Fatal(err)
+		}
+		if err := cache.ObserveGroupTitle(ctx, chatID, "Grupo"); err != nil {
+			t.Fatal(err)
+		}
+		if len(cache.configs) > cache.maxEntries {
+			t.Fatalf("configs grew to %d, cap is %d", len(cache.configs), cache.maxEntries)
+		}
+		if len(cache.titles) > cache.maxEntries {
+			t.Fatalf("titles grew to %d, cap is %d", len(cache.titles), cache.maxEntries)
+		}
+	}
+
+	// The most recent group is still cached: no extra fetch or title write.
+	gets, writes := repo.gets, repo.titleWrite
+	if _, err := cache.GetOrCreateGroupConfig(ctx, 64); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.ObserveGroupTitle(ctx, 64, "Grupo"); err != nil {
+		t.Fatal(err)
+	}
+	if repo.gets != gets || repo.titleWrite != writes {
+		t.Fatalf("recent group was evicted: gets %d->%d, title writes %d->%d", gets, repo.gets, writes, repo.titleWrite)
+	}
+
+	// An evicted group still resolves correctly through the repository.
+	if _, err := cache.GetOrCreateGroupConfig(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+}

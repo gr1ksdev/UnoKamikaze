@@ -15,6 +15,13 @@ import (
 // one database the TTL is the worst-case staleness between them.
 const DefaultCacheTTL = 60 * time.Second
 
+// maxCachedGroups bounds each per-group map (configs and titles). Without a
+// cap a bot that passes through thousands of groups over months grows these
+// maps forever. Eviction is deliberately crude — expired entries first, then
+// arbitrary ones down to half the cap — because a miss only costs one extra
+// database round trip; no semantics depend on an entry staying cached.
+const maxCachedGroups = 4096
+
 type cachedConfig struct {
 	config  Config
 	expires time.Time
@@ -41,6 +48,7 @@ type CachedRepository struct {
 	configs     map[int64]cachedConfig
 	titles      map[int64]string
 	globalCache cachedGlobal
+	maxEntries  int
 }
 
 var (
@@ -56,11 +64,12 @@ func NewCachedRepository(repo Repository) *CachedRepository {
 
 func newCachedRepository(repo Repository, ttl time.Duration, now func() time.Time) *CachedRepository {
 	c := &CachedRepository{
-		repo:    repo,
-		ttl:     ttl,
-		now:     now,
-		configs: make(map[int64]cachedConfig),
-		titles:  make(map[int64]string),
+		repo:       repo,
+		ttl:        ttl,
+		now:        now,
+		configs:    make(map[int64]cachedConfig),
+		titles:     make(map[int64]string),
+		maxEntries: maxCachedGroups,
 	}
 	if global, ok := repo.(GlobalRepository); ok {
 		c.global = global
@@ -70,8 +79,40 @@ func newCachedRepository(repo Repository, ttl time.Duration, now func() time.Tim
 
 func (c *CachedRepository) storeConfig(config Config) {
 	c.mu.Lock()
+	if _, ok := c.configs[config.ChatID]; !ok && len(c.configs) >= c.maxEntries {
+		c.pruneConfigsLocked()
+	}
 	c.configs[config.ChatID] = cachedConfig{config: config, expires: c.now().Add(c.ttl)}
 	c.mu.Unlock()
+}
+
+// pruneConfigsLocked frees room in the config map: expired entries go first,
+// then arbitrary entries until half the cap remains. Caller holds c.mu.
+func (c *CachedRepository) pruneConfigsLocked() {
+	now := c.now()
+	for id, entry := range c.configs {
+		if !now.Before(entry.expires) {
+			delete(c.configs, id)
+		}
+	}
+	for id := range c.configs {
+		if len(c.configs) <= c.maxEntries/2 {
+			break
+		}
+		delete(c.configs, id)
+	}
+}
+
+// pruneTitlesLocked frees room in the title map. Titles carry no expiry, so
+// eviction is arbitrary down to half the cap; an evicted group simply writes
+// its (unchanged) title once more on the next command. Caller holds c.mu.
+func (c *CachedRepository) pruneTitlesLocked() {
+	for id := range c.titles {
+		if len(c.titles) <= c.maxEntries/2 {
+			break
+		}
+		delete(c.titles, id)
+	}
 }
 
 func (c *CachedRepository) GetOrCreateGroupConfig(ctx context.Context, chatID int64) (Config, error) {
@@ -135,6 +176,9 @@ func (c *CachedRepository) ObserveGroupTitle(ctx context.Context, chatID int64, 
 		return err
 	}
 	c.mu.Lock()
+	if _, ok := c.titles[chatID]; !ok && len(c.titles) >= c.maxEntries {
+		c.pruneTitlesLocked()
+	}
 	c.titles[chatID] = title
 	c.mu.Unlock()
 	return nil

@@ -978,6 +978,72 @@ func TestGreyStickerPostsTheGameState(t *testing.T) {
 	}
 }
 
+func TestInlineHandShowsPassControlAfterDraw(t *testing.T) {
+	ctx := context.Background()
+	api := newMockBotAPI()
+	svc, _ := game.NewService()
+	renderer := NewRenderer(NewUserCache(100))
+	tokens := NewTokenStore(1000, 100, time.Now, nil)
+	dispatcher := NewDispatcher(nil, nil)
+	defer dispatcher.Stop(2 * time.Second)
+	h := NewInlineHandler(api, svc, renderer, tokens, time.Minute, dispatcher, nil)
+
+	// Drawing never passes the turn on its own, so after a voluntary draw
+	// the hand must always offer the manual pass control — whether or not
+	// the drawn card is playable — and no longer offer drawing again.
+	for attempt := 0; attempt < 50; attempt++ {
+		chatID := game.ChatID(-2001 - int64(attempt))
+		out, err := svc.Create(ctx, game.Actor{PlayerID: 1, ChatID: chatID}, game.CreateRequest{ChatName: "Group UNO", Rules: uno.BotRules()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gameID := out.View.GameID
+		svc.Apply(ctx, game.Actor{PlayerID: 1, ChatID: chatID}, gameID, uno.Action{Type: uno.JoinGame, PlayerID: 1, Revision: 0})
+		svc.Apply(ctx, game.Actor{PlayerID: 2, ChatID: chatID}, gameID, uno.Action{Type: uno.JoinGame, PlayerID: 2, Revision: 1})
+		startOut, err := svc.Apply(ctx, game.Actor{PlayerID: 1, ChatID: chatID}, gameID, uno.Action{Type: uno.StartGame, PlayerID: 1, Revision: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		view := startOut.View
+		if view.Phase != uno.TakingTurn || view.DrawCounter > 0 {
+			continue // opening card effect; try a fresh game
+		}
+		actor := view.CurrentTurn
+		drawOut, err := svc.Apply(ctx, game.Actor{PlayerID: actor, ChatID: chatID}, gameID, uno.Action{
+			Type: uno.DrawCard, PlayerID: actor, Revision: view.Revision,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if drawOut.View.CurrentTurn != actor {
+			t.Fatalf("voluntary draw passed the turn to %d", drawOut.View.CurrentTurn)
+		}
+		results, _ := h.buildPlayerHandResults(ctx, actor, gameID, "")
+		var passToken string
+		for _, result := range results {
+			sticker, ok := result.(*telego.InlineQueryResultCachedSticker)
+			if !ok {
+				continue
+			}
+			switch sticker.StickerFileID {
+			case Stickers["option_pass"]:
+				passToken = sticker.ID
+			case Stickers["option_draw"]:
+				t.Fatal("hand still offers drawing after a voluntary draw")
+			}
+		}
+		if passToken == "" {
+			t.Fatal("hand has no pass control after drawing")
+		}
+		tok, status := tokens.ConsumeAction(passToken, actor)
+		if status != ConsumeOK || tok.Action.Type != uno.PassTurn {
+			t.Fatalf("pass control token = %+v status %v", tok.Action, status)
+		}
+		return
+	}
+	t.Fatal("never got a plain taking-turn opening")
+}
+
 func TestInlineHandler_LogsQueryTrail(t *testing.T) {
 	var buf bytes.Buffer
 	mockAPI := newMockBotAPI()

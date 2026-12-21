@@ -107,25 +107,27 @@ func (h *InlineHandler) HandleInlineQuery(ctx context.Context, query *telego.Inl
 		h.logger.WarnContext(ctx, "failed to answer inline query", "query_id", query.ID, "user_id", actorID,
 			"duration_ms", time.Since(started).Milliseconds(), "results", len(results),
 			"error_type", fmt.Sprintf("%T", err), "error", err.Error(), "sticker_file_ids", stickerIDs)
-		if isDocumentInvalid(err) {
-			// A single invalid sticker file id makes Telegram discard every
-			// result, leaving the player with no visible hand. Retry once with
-			// text articles so the cards are always readable.
-			fallback := stickerResultsToArticles(results)
-			if len(fallback) == 0 {
-				h.logger.WarnContext(ctx, "inline article fallback empty, query left unanswered", "query_id", query.ID, "user_id", actorID, "duration_ms", time.Since(started).Milliseconds())
-				return
-			}
-			params.Results = fallback
-			if err := h.bot.AnswerInlineQuery(ctx, params); err != nil {
-				h.logger.WarnContext(ctx, "failed to answer inline query with article fallback", "query_id", query.ID, "user_id", actorID,
-					"duration_ms", time.Since(started).Milliseconds(), "results", len(fallback),
-					"error_type", fmt.Sprintf("%T", err), "error", err.Error())
-			} else {
-				h.logger.InfoContext(ctx, "inline query answered",
-					"query_id", query.ID, "user_id", actorID, "results", len(fallback),
-					"fallback", true, "duration_ms", time.Since(started).Milliseconds())
-			}
+		// Retry once with text articles on any error, not just
+		// DOCUMENT_INVALID: a single invalid sticker file id makes Telegram
+		// discard every result, and other rejections (flood, transient API
+		// errors) likewise leave the player with no visible hand. The retry
+		// preserves result IDs, so action tokens still work. If the query
+		// already expired or transport is down the retry fails too; that is
+		// logged and we stop — never loop on a query with a deadline.
+		fallback := stickerResultsToArticles(results)
+		if len(fallback) == 0 {
+			h.logger.WarnContext(ctx, "inline article fallback empty, query left unanswered", "query_id", query.ID, "user_id", actorID, "duration_ms", time.Since(started).Milliseconds())
+			return
+		}
+		params.Results = fallback
+		if err := h.bot.AnswerInlineQuery(ctx, params); err != nil {
+			h.logger.WarnContext(ctx, "failed to answer inline query with article fallback", "query_id", query.ID, "user_id", actorID,
+				"duration_ms", time.Since(started).Milliseconds(), "results", len(fallback),
+				"error_type", fmt.Sprintf("%T", err), "error", err.Error())
+		} else {
+			h.logger.InfoContext(ctx, "inline query answered",
+				"query_id", query.ID, "user_id", actorID, "results", len(fallback),
+				"fallback", true, "duration_ms", time.Since(started).Milliseconds())
 		}
 	} else {
 		h.logger.InfoContext(ctx, "inline query answered",
@@ -158,10 +160,6 @@ func stickerFileIDs(results []telego.InlineQueryResult) []string {
 		}
 	}
 	return ids
-}
-
-func isDocumentInvalid(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "DOCUMENT_INVALID")
 }
 
 // stickerResultsToArticles converts sticker results into text articles. The
