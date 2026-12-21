@@ -490,10 +490,9 @@ func (g *Game) takeAction(s *State, a Action, events *[]Event) error {
 		p.Hand = append(p.Hand, cards...)
 		s.DrawnCardID = cards[0]
 		*events = append(*events, Event{Type: CardsDrawn, PlayerID: p.ID, Count: 1})
-		if !s.Rules.FreePlayAfterDraw && playable(s, p.ID, cards[0]) != nil {
-			changeTurn(s, s.next(p.ID, 1), events)
-			return nil
-		}
+		// Drawing never passes the turn on its own, playable or not:
+		// the player decides to play the drawn card or pass manually
+		// with PassTurn (which requires the DrawnCardID marker above).
 		return nil
 	case CallBluff:
 		if s.PendingBluff == nil || !s.DrawFourChallengeable || s.PendingBluff.Target != a.PlayerID || s.DrawCounter == 0 {

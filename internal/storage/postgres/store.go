@@ -26,6 +26,32 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 	if err != nil {
 		return nil, errors.New("postgres: invalid DATABASE_URL")
 	}
+	// Explicit pool sizing instead of pgx defaults (max(4, NumCPU), no warm
+	// connections): the database may be a long round trip away, so a couple
+	// of connections stay warm to keep the first query of an action from
+	// also paying TCP+TLS setup, while the ceiling stays modest because
+	// game actions are in-memory and only lobby/results touch the database.
+	// Values from DATABASE_URL (pool_max_conns etc.) still win when set;
+	// pgx fills its own defaults otherwise, so presence in the DSN is the
+	// only reliable signal that the operator chose a value.
+	if !strings.Contains(databaseURL, "pool_max_conns") {
+		cfg.MaxConns = 10
+	}
+	if !strings.Contains(databaseURL, "pool_min_conns") {
+		cfg.MinConns = 2
+	}
+	if !strings.Contains(databaseURL, "pool_max_conn_lifetime") {
+		cfg.MaxConnLifetime = 30 * time.Minute
+	}
+	if !strings.Contains(databaseURL, "pool_health_check_period") {
+		cfg.HealthCheckPeriod = 30 * time.Second
+	}
+	if cfg.ConnConfig.ConnectTimeout <= 0 {
+		cfg.ConnConfig.ConnectTimeout = 10 * time.Second
+	}
+	// No statement_timeout: migrations and ranking imports legitimately run
+	// longer than any per-query cap that would help the hot path, and every
+	// caller already bounds its context.
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, ErrConnection

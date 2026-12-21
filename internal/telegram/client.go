@@ -171,14 +171,24 @@ func (c *InlineRequestConstructor) MultipartRequest(
 }
 
 // SafeAPICaller wraps telegoapi.Caller to provide bounded retry for HTTP 429
-// and sanitizes logs to prevent token leakage.
+// and sanitizes logs to prevent token leakage. It is also the single door
+// every Bot API call passes through, so the send rate limiter lives here:
+// no send path (commands, callbacks, inline, x1, avatar) can bypass it.
 type SafeAPICaller struct {
 	caller  telegoapi.Caller
 	logger  *slog.Logger
 	sleeper func(context.Context, time.Duration) error
+	limiter *sendRateLimiter
 }
 
 func NewSafeAPICaller(caller telegoapi.Caller, logger *slog.Logger) *SafeAPICaller {
+	return NewSafeAPICallerWithSendRate(caller, logger, defaultSendRatePerSecond)
+}
+
+// NewSafeAPICallerWithSendRate caps message-delivering methods at
+// sendRatePerSecond sends per second (see ratelimit.go for which methods
+// count). A non-positive rate falls back to the Telegram cap of 30/s.
+func NewSafeAPICallerWithSendRate(caller telegoapi.Caller, logger *slog.Logger, sendRatePerSecond int) *SafeAPICaller {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -186,6 +196,7 @@ func NewSafeAPICaller(caller telegoapi.Caller, logger *slog.Logger) *SafeAPICall
 		caller:  caller,
 		logger:  logger,
 		sleeper: waitContext,
+		limiter: newSendRateLimiter(sendRatePerSecond, defaultSendBurst),
 	}
 }
 
@@ -201,14 +212,29 @@ func SanitizeMethod(rawURL string) string {
 func (s *SafeAPICaller) Call(ctx context.Context, url string, data *telegoapi.RequestData) (*telegoapi.Response, error) {
 	method := SanitizeMethod(url)
 
+	// Queue message sends at the global door before the first attempt. The
+	// wait counts against the caller's context (chat task timeout, reset,
+	// shutdown). A 429 retry below already waited retry_after, so it does
+	// not queue again.
+	if s.limiter != nil && isRateLimitedMethod(method) {
+		if err := s.limiter.Wait(ctx); err != nil {
+			return nil, err
+		}
+	}
+
 	for attempt := 1; attempt <= safeCallerMaxAttempts; attempt++ {
 		resp, err := s.caller.Call(ctx, url, data)
 		if err != nil {
 			// Network errors, timeouts or context errors are not retried here.
 			// telego's long-polling loop applies its own retry policy.
-			s.logger.DebugContext(ctx, "telegram transport error",
+			// Warn, not Debug: in polling this is the line that shows the
+			// long-polling connection dying (network drop, 409 conflict is
+			// reported by telego itself), and inline queries expiring in
+			// that gap are otherwise invisible at the default log level.
+			s.logger.WarnContext(ctx, "telegram transport error",
 				"method", method,
-				"error", "network request failed",
+				"attempt", attempt,
+				"error", redactError(err).Error(),
 			)
 			return nil, redactError(err)
 		}
@@ -232,6 +258,16 @@ func (s *SafeAPICaller) Call(ctx context.Context, url string, data *telegoapi.Re
 		)
 
 		if retryAfter <= 0 {
+			return resp, nil
+		}
+
+		// answerInlineQuery/answerCallbackQuery answer a client interaction
+		// with a deadline of a few seconds: sleeping retry_after and then
+		// answering is indistinguishable from not answering, because the
+		// query already expired on the client. Fail fast instead; the
+		// inline handler retries once with article results, and a callback
+		// simply shows its error. The 429 above is still logged.
+		if method == "answerInlineQuery" || method == "answerCallbackQuery" {
 			return resp, nil
 		}
 		delay := time.Duration(retryAfter) * time.Second
@@ -265,8 +301,9 @@ func (s *SafeAPICaller) Call(ctx context.Context, url string, data *telegoapi.Re
 }
 
 // NewBot creates a production telego.Bot configured with our safe caller, custom constructor,
-// and disabled raw library logging.
-func NewBot(token string, httpClient *http.Client, logger *slog.Logger) (*telego.Bot, error) {
+// and disabled raw library logging. sendRatePerSecond caps message sends at
+// the global door; a non-positive value uses the Telegram cap of 30/s.
+func NewBot(token string, httpClient *http.Client, logger *slog.Logger, sendRatePerSecond int) (*telego.Bot, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -275,7 +312,7 @@ func NewBot(token string, httpClient *http.Client, logger *slog.Logger) (*telego
 	}
 
 	httpCaller := telegoapi.HTTPCaller{Client: httpClient}
-	safeCaller := NewSafeAPICaller(httpCaller, logger)
+	safeCaller := NewSafeAPICallerWithSendRate(httpCaller, logger, sendRatePerSecond)
 	constructor := NewInlineRequestConstructor()
 
 	return telego.NewBot(token,

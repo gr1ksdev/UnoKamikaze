@@ -1,6 +1,17 @@
 # UnoKamikaze — Estado do projeto
 
-Revisão: **2026-11-23**, branch `v3`.
+Revisão: **2026-12-21**. Produção é a branch `main`; o desenvolvimento
+acontece na `dev`. A antiga branch `v3` não existe mais — "v3" abaixo é o
+nome histórico da linha de produto (bot de Telegram puro), não uma branch.
+O workflow único `container.yml` publica `:lts`/`:latest` a partir da
+`main` e `:beta` a partir da `dev` (ver `docs/branching.md`).
+
+Na `dev`, ainda não promovidos à `main`: lane FIFO por chat, carta de
+trocar de mão configurável (global/grupo, `/swap` do dono, migration 0018),
+rate limiter global de envios, narrador que chama decisões pelo nome,
+lobby enxuto, `/start` por jogador inscrito, pacote de fluidez (batch de
+resultados, caches com TTL, pool explícito, grito de UNO sem reação) e
+logs de diagnóstico do inline.
 
 ---
 
@@ -33,17 +44,17 @@ removidos, e a imagem Docker deixou de ter runtime Node.
 | Engine (`internal/uno`) | IMPLEMENTED + HOMOLOGATED | regras, invariantes, lifecycle | interno e Telegram real | copy-on-write, revisão estrita |
 | Aplicação (`internal/game`) | IMPLEMENTED + HOMOLOGATED | autorização, views, concorrência | interno e Telegram real | isolamento por partida |
 | Adapter Telegram | IMPLEMENTED + HOMOLOGATED | handlers, comandos, callbacks | Telegram real | tokens de uso único |
-| Modo Caseiro | IMPLEMENTED **BUT NOT HOMOLOGATED** | engine, serviço, inline, renderer | **pendente** | único modo agora |
+| Modo Caseiro | IMPLEMENTED + HOMOLOGATED | engine, serviço, inline, renderer | Telegram real | único modo agora |
 | Ranking Vitória/Colocação | IMPLEMENTED; N=1 PENDENTE DE HOMOLOGAÇÃO | cálculo, elegibilidade, monthly | Telegram real (N≥2) | política `completed-placements-v1`; N=1 agora pontua |
-| `/skip` | IMPLEMENTED **NOT HOMOLOGATED** | engine, serviço, comando | pendente | novo na v3 |
-| `/kick` | IMPLEMENTED **NOT HOMOLOGATED** | engine, serviço, comando | pendente | novo na v3 |
-| `/stats` | IMPLEMENTED **NOT HOMOLOGATED** | read, renderer, comando | pendente | novo na v3 |
-| Troca de mãos manual + bloqueio com 🚫 | IMPLEMENTED **NOT HOMOLOGATED** | engine, serviço, inline, renderer | pendente | vítima entrega a mão ou bloqueia; timeout troca |
-| Webhook | IMPLEMENTED; PRODUCTION VALIDATION PENDING | HTTP, secret, retry, status, dedupe | Coolify real pendente | recomendado em produção |
+| `/skip` | IMPLEMENTED + HOMOLOGATED | engine, serviço, comando | Telegram real | em uso |
+| `/kick` | IMPLEMENTED + HOMOLOGATED | engine, serviço, comando | Telegram real | em uso |
+| `/stats` | IMPLEMENTED + HOMOLOGATED | read, renderer, comando | Telegram real | em uso |
+| Troca de mãos manual + bloqueio com 🚫 | IMPLEMENTED + HOMOLOGATED | engine, serviço, inline, renderer | Telegram real | vítima entrega a mão ou bloqueia; timeout troca |
+| Webhook | IMPLEMENTED + HOMOLOGATED | HTTP, secret, retry, status, dedupe | produção real | transporte de produção |
 | Polling | IMPLEMENTED + HOMOLOGATED | transporte com mocks | Telegram real | `timeout=30` |
-| Docker V2 | IMPLEMENTED BUT NOT HOMOLOGATED | build no CI | operação não certificada | multi-arch sem Node |
-| GHCR | IMPLEMENTED + HOMOLOGATED | workflow aprovado | publicação confirmada | `latest` e `sha-<commit>` |
-| Recuperação / reset | IMPLEMENTED + HOMOLOGATED | autorização, isolamento, filas | Telegram real | fila dedicada |
+| Docker | IMPLEMENTED + HOMOLOGATED | build no CI | produção real | multi-arch sem Node |
+| GHCR | IMPLEMENTED + HOMOLOGATED | workflow `container.yml` | publicação confirmada | `main`: `:lts`/`:latest`; `dev`: `:beta`; ambas `sha-<commit>` |
+| Recuperação / reset | IMPLEMENTED + HOMOLOGATED | autorização, isolamento, filas | Telegram real | lane nova por chat |
 | Privacidade da mão | IMPLEMENTED + HOMOLOGATED | views, tokens | Telegram real | `PlayerView` só do solicitante |
 | Política de menções | IMPLEMENTED | renderer | aceitação visual pendente | BotID por padrão |
 
@@ -98,10 +109,9 @@ Ao jogar a 🔀 e escolher vítima e cor, a partida entra na fase `BlockingSwap`
 A vítima decide no menu privado: `PassHand` entrega suas cartas, `BlockSwap`
 gasta o 🚫 da cor escolhida e cancela a troca (com perda da próxima vez).
 A janela abre sempre, tenha ou não a vítima o 🚫. O timeout (`AllowSwap`)
-também completa a troca, para ninguém ficar preso. A janela não publica carta,
-nome da vítima como decididora nem cor do 🚫 — o turno anunciado é o do
-próximo jogador da cadeia. A escolha da cor da 🔀 gera só `🎨 Escolhendo a
-cor...` + `Vez de:`.
+também completa a troca, para ninguém ficar preso. O narrador chama cada
+decisão pelo nome (escolha do alvo, escolha da cor e a vítima na janela),
+sem linha de vez redundante; a janela não publica carta nem cor do 🚫.
 
 ### Card de estatísticas
 
@@ -125,10 +135,10 @@ global da Mini App. O ranking do Telegram mostra os nomes normalmente.
 
 | # | Risco | Mitigação |
 |---|---|---|
-| 1 | **O modo Caseiro nunca foi homologado no Telegram real** e agora é o único | roteiro de aceite antes de publicar |
+| 1 | Pacotes da `dev` aguardam promoção à `main` (migration 0018 aplica na subida) | merge como evento, com backup do banco antes |
 | 2 | AGPL-3.0 sem decisão explícita de licença | `LICENSE` adicionado; revisar antes do publish |
 | 3 | Estado das partidas em memória | documentado; resultados e ranking no Postgres |
-| 4 | Webhook exige instância única | nome consistente no Coolify |
+| 4 | Webhook e caches em memória assumem instância única | rodar uma réplica só; revisar caches antes de escalar |
 | 5 | Multi-grupo: o menu inline mostra o jogo corrente | `/join` e jogar uma carta atualizam o jogo corrente |
 | 6 | Carga em muitos grupos nunca foi caracterizada | limitação conhecida |
 

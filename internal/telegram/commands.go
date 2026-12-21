@@ -60,6 +60,8 @@ type CommandHandler struct {
 	ensuredChats   sync.Map
 	finalize       func(context.Context, game.Outcome) func()
 	groupConfigs   groups.Repository
+	globalSettings groups.GlobalRepository
+	ownerID        int64
 	groupsService  *groups.Service
 	bot            BotAPI
 	service        *game.Service
@@ -80,6 +82,7 @@ func (h *CommandHandler) getGroupsService() *groups.Service {
 	if h.groupConfigs != nil {
 		return &groups.Service{
 			Repository: h.groupConfigs,
+			Global:     h.globalSettings,
 			LookupMembership: func(ctx context.Context, chatID, userID int64) (groups.Membership, error) {
 				return lookupMembershipAPI(ctx, h.bot, chatID, userID)
 			},
@@ -163,21 +166,81 @@ func makeGroupConfigButtons(config groups.Config) *telego.InlineKeyboardMarkup {
 	} else {
 		legacyStyle = telego.ButtonStyleSuccess
 	}
+	swapStyle := func(setting groups.SwapHandsSetting) string {
+		current := config.SwapHands
+		if !current.Valid() {
+			current = groups.SwapInherit
+		}
+		if current == setting {
+			return telego.ButtonStyleSuccess
+		}
+		return telego.ButtonStyleDanger
+	}
 
 	return &telego.InlineKeyboardMarkup{
+		InlineKeyboard: [][]telego.InlineKeyboardButton{
+			{
+				{
+					Text:         "Vitória",
+					Style:        legacyStyle,
+					CallbackData: fmt.Sprintf("cfg_rank_legacy_%d", config.ChatID),
+				},
+				{
+					Text:         "Colocação",
+					Style:        updatedStyle,
+					CallbackData: fmt.Sprintf("cfg_rank_updated_%d", config.ChatID),
+				},
+			},
+			{
+				{
+					Text:         "🔀 Herdar",
+					Style:        swapStyle(groups.SwapInherit),
+					CallbackData: fmt.Sprintf("cfg_swap_inherit_%d", config.ChatID),
+				},
+				{
+					Text:         "🔀 Ligada",
+					Style:        swapStyle(groups.SwapOn),
+					CallbackData: fmt.Sprintf("cfg_swap_on_%d", config.ChatID),
+				},
+				{
+					Text:         "🔀 Desligada",
+					Style:        swapStyle(groups.SwapOff),
+					CallbackData: fmt.Sprintf("cfg_swap_off_%d", config.ChatID),
+				},
+			},
+		},
+	}
+}
+
+func makeGlobalSwapButtons(globalOn bool) *telego.InlineKeyboardMarkup {
+	onStyle, offStyle := telego.ButtonStyleDanger, telego.ButtonStyleDanger
+	if globalOn {
+		onStyle = telego.ButtonStyleSuccess
+	} else {
+		offStyle = telego.ButtonStyleSuccess
+	}
+	return &telego.InlineKeyboardMarkup{
 		InlineKeyboard: [][]telego.InlineKeyboardButton{{
-			{
-				Text:         "Vitória",
-				Style:        legacyStyle,
-				CallbackData: fmt.Sprintf("cfg_rank_legacy_%d", config.ChatID),
-			},
-			{
-				Text:         "Colocação",
-				Style:        updatedStyle,
-				CallbackData: fmt.Sprintf("cfg_rank_updated_%d", config.ChatID),
-			},
+			{Text: "🔀 Ligar global", Style: onStyle, CallbackData: "gswap_on"},
+			{Text: "🔀 Desligar global", Style: offStyle, CallbackData: "gswap_off"},
 		}},
 	}
+}
+
+// globalSwapHands reads the bot-wide default, falling back to on (the
+// original behaviour) when persistence is unavailable.
+func globalSwapHands(ctx context.Context, repo groups.GlobalRepository, logger *slog.Logger) bool {
+	if repo == nil {
+		return true
+	}
+	enabled, err := repo.GetGlobalSwapHands(ctx)
+	if err != nil {
+		if logger != nil {
+			logger.WarnContext(ctx, "failed to load global swap hands setting; defaulting to on", "error", err)
+		}
+		return true
+	}
+	return enabled
 }
 
 func makeGroupWelcomeButtons(chatID int64) *telego.InlineKeyboardMarkup {
@@ -273,6 +336,8 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 			h.handleStats(ctx, msg.Chat.ID, 0, actorID, "", msg.From.FirstName)
 		case cmdX1Hist:
 			h.handleX1History(ctx, msg.Chat.ID, int64(actorID), observedName(*msg.From))
+		case cmdSwap:
+			h.handleSwapGlobal(ctx, msg, fields)
 		default:
 			h.reply(ctx, msg.Chat.ID, fmt.Sprintf("⚠️ Este comando só pode ser utilizado em grupos. Adicione o bot a um grupo para jogar!\n\nUse %s para mais instruções.", commandName(cmdHelp)), nil)
 		}
@@ -473,23 +538,24 @@ func (h *CommandHandler) HandleReset(ctx context.Context, msg *telego.Message, r
 func (h *CommandHandler) handleNovoObserved(ctx context.Context, actorID uno.PlayerID, chatID game.ChatID, chatTitle string, user *telego.User) {
 	config := groups.Defaults(int64(chatID))
 	if h.groupConfigs != nil {
-		var err error
-		config, err = h.groupConfigs.GetOrCreateGroupConfig(ctx, int64(chatID))
+		loaded, err := h.groupConfigs.GetOrCreateGroupConfig(ctx, int64(chatID))
 		if err != nil {
-			h.logger.Warn("failed to load group config", "chat_id", chatID, "error", err)
-			h.reply(ctx, int64(chatID), "❌ Não foi possível carregar a configuração do grupo. Tente novamente.", nil)
-			return
+			// Creation must not break because of configuration: fall back to
+			// defaults (inherit the global hand-swap setting, itself on).
+			h.logger.Warn("failed to load group config; using defaults", "chat_id", chatID, "error", err)
+		} else {
+			config = loaded
 		}
 	}
-	if h.knownUsers != nil && user != nil {
-		if err := h.knownUsers.ObserveGroupUser(ctx, groups.KnownUser{ChatID: int64(chatID), UserID: user.ID, DisplayName: observedName(*user), Username: user.Username, LastSeenAt: time.Now().UTC()}); err != nil {
-			h.logger.Warn("failed to observe group user", "chat_id", chatID, "error", err)
-		}
+	if user != nil {
+		// Same cached observation the message/callback paths already use:
+		// the sender was observed moments ago, so this is normally free.
+		observeGroupUserWithCache(ctx, h.groupConfigs, h.knownUsers, h.observedCache, &h.ensuredChats, int64(chatID), user)
 	}
 	req := game.CreateRequest{
 		GroupConfig:  config.Snapshot(),
 		ChatName:     chatTitle,
-		Rules:        uno.CaseiroRules(),
+		Rules:        h.rulesForGroup(ctx, config),
 		ReplaceLobby: true,
 	}
 	actor := game.Actor{PlayerID: actorID, ChatID: chatID}
@@ -595,10 +661,12 @@ func startGame(ctx context.Context, svc *game.Service, bot BotAPI, actorID uno.P
 }
 
 // sendStartFlow posts the normal game-start message: a short announcement and
-// whose turn it is. The top-card sticker is sent separately by startGame.
+// whose decision is pending — the turn, or the colour choice when the
+// opening card is a wild. The top-card sticker is sent separately by
+// startGame.
 func sendStartFlow(ctx context.Context, bot BotAPI, renderer *Renderer, chatID game.ChatID, view game.PublicGameView) {
 	text := "🚀 <b>Partida iniciada!</b>"
-	if turn := renderer.RenderTurn(view); turn != "" {
+	if turn := renderer.RenderDecision(view); turn != "" {
 		text += "\n\n" + turn
 	}
 	params := &telego.SendMessageParams{
@@ -632,7 +700,7 @@ func (h *CommandHandler) handleIniciar(ctx context.Context, actorID uno.PlayerID
 	if err != nil {
 		switch {
 		case errors.Is(err, game.ErrForbidden):
-			h.reply(ctx, int64(chatID), "⚠️ Apenas o responsável pela partida pode iniciá-la.", nil)
+			h.reply(ctx, int64(chatID), "⚠️ Apenas jogadores inscritos podem iniciar a partida. Use "+commandName(cmdJoin)+" para entrar.", nil)
 		case errors.Is(err, uno.ErrNotEnoughPlayers):
 			h.reply(ctx, int64(chatID), "⚠️ São necessários pelo menos 2 jogadores inscritos para iniciar.", nil)
 		default:
@@ -1146,6 +1214,51 @@ func (h *CommandHandler) isChatAdmin(ctx context.Context, userID uno.PlayerID, c
 	return false
 }
 
+// handleSwapGlobal is the owner-only /swap panel in private chat. Without
+// OWNER_ID configured, or for anyone else, it stays silent: the command is
+// not advertised in any menu and must not become an oracle.
+func (h *CommandHandler) handleSwapGlobal(ctx context.Context, msg *telego.Message, fields []string) {
+	if msg == nil || msg.From == nil || h.ownerID <= 0 || msg.From.ID != h.ownerID {
+		return
+	}
+	if h.globalSettings == nil {
+		h.reply(ctx, msg.Chat.ID, "❌ Configuração global não disponível no momento.", nil)
+		return
+	}
+	if len(fields) > 1 {
+		var target bool
+		switch strings.ToLower(fields[1]) {
+		case "on", "ligar", "ligada":
+			target = true
+		case "off", "desligar", "desligada":
+			target = false
+		default:
+			h.reply(ctx, msg.Chat.ID, "⚠️ Use /swap, /swap on ou /swap off.", nil)
+			return
+		}
+		if _, err := h.globalSettings.SetGlobalSwapHands(ctx, target); err != nil {
+			h.logger.WarnContext(ctx, "failed to set global swap hands", "error", err)
+			h.reply(ctx, msg.Chat.ID, "❌ Não foi possível alterar o padrão global.", nil)
+			return
+		}
+	}
+	globalOn := globalSwapHands(ctx, h.globalSettings, h.logger)
+	h.reply(ctx, msg.Chat.ID, RenderGlobalSwapConfig(globalOn), makeGlobalSwapButtons(globalOn))
+}
+
+// rulesForGroup freezes the hand-swap choice into the rules of a new game
+// (normal or x1): explicit group choice wins, otherwise the global default,
+// otherwise on. Running games are never touched.
+func (h *CommandHandler) rulesForGroup(ctx context.Context, config groups.Config) uno.Rules {
+	rules := uno.CaseiroRules()
+	if config.SwapHands == groups.SwapOn || config.SwapHands == groups.SwapOff {
+		rules.AllowSwapHands = config.SwapHands.Resolve(true)
+		return rules
+	}
+	rules.AllowSwapHands = config.SwapHands.Resolve(globalSwapHands(ctx, h.globalSettings, h.logger))
+	return rules
+}
+
 func (h *CommandHandler) handleConfig(ctx context.Context, msg *telego.Message) {
 	if msg == nil || msg.From == nil {
 		return
@@ -1185,7 +1298,7 @@ func (h *CommandHandler) handleConfig(ctx context.Context, msg *telego.Message) 
 		return
 	}
 
-	text := h.renderer.RenderGroupConfig(cfg)
+	text := h.renderer.RenderGroupConfig(cfg, globalSwapHands(ctx, h.globalSettings, h.logger))
 	buttons := makeGroupConfigButtons(cfg)
 	h.reply(ctx, chatID, text, buttons)
 }
@@ -1266,19 +1379,18 @@ func (h *CommandHandler) handleX1New(ctx context.Context, msg *telego.Message, a
 	}
 	config := groups.Defaults(int64(chatID))
 	if h.groupConfigs != nil {
-		config, err = h.groupConfigs.GetOrCreateGroupConfig(ctx, int64(chatID))
-		if err != nil {
-			h.reply(ctx, msg.Chat.ID, "❌ Não foi possível carregar a configuração do grupo. Tente novamente.", nil)
-			return
+		loaded, loadErr := h.groupConfigs.GetOrCreateGroupConfig(ctx, int64(chatID))
+		if loadErr != nil {
+			h.logger.Warn("failed to load group config; using defaults", "chat_id", chatID, "error", loadErr)
+		} else {
+			config = loaded
 		}
 	}
-	if h.knownUsers != nil {
-		_ = h.knownUsers.ObserveGroupUser(ctx, groups.KnownUser{ChatID: int64(chatID), UserID: int64(actorID), DisplayName: observedName(*msg.From), Username: msg.From.Username, LastSeenAt: time.Now().UTC()})
-	}
+	observeGroupUserWithCache(ctx, h.groupConfigs, h.knownUsers, h.observedCache, &h.ensuredChats, int64(chatID), msg.From)
 	req := game.CreateRequest{
 		GroupConfig: config.Snapshot(),
 		ChatName:    msg.Chat.Title,
-		Rules:       uno.CaseiroRules(),
+		Rules:       h.rulesForGroup(ctx, config),
 		Kind:        game.KindX1,
 	}
 	actor := game.Actor{PlayerID: actorID, ChatID: chatID}

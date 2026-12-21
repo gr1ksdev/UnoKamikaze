@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +24,8 @@ var (
 	ErrInvalidTelegramMode = errors.New("config: TELEGRAM_MODE must be polling or webhook")
 	ErrMissingWebhookURL   = errors.New("config: WEBHOOK_URL is required in webhook mode")
 	ErrInvalidWebhookURL   = errors.New("config: WEBHOOK_URL must be an HTTPS URL with a host and a dedicated path, e.g. /telegram")
+	ErrInvalidOwnerID      = errors.New("config: OWNER_ID must be a positive Telegram user ID")
+	ErrInvalidSendRate     = errors.New("config: TELEGRAM_SEND_RATE_LIMIT must be a positive integer (messages per second)")
 	ErrInvalidSecretKey    = errors.New("config: SECRET_KEY must be base64 encoding of exactly 32 random bytes")
 	ErrMissingSecretKey    = errors.New("config: SECRET_KEY is required in webhook mode")
 	tokenRegex             = regexp.MustCompile(`^[0-9]{3,}:[a-zA-Z0-9_-]{10,}$`)
@@ -36,8 +39,12 @@ type Config struct {
 	SkipTimePenalty time.Duration
 	MinTurnTime     time.Duration
 	WebAddr         string
-	SecretKey       []byte // Required only when TelegramMode is webhook.
-	WebhookURL      string // Required only when TelegramMode is webhook.
+	OwnerID         int64 // Optional; zero disables owner-only commands such as /swap.
+	// SendRatePerSecond caps message sends at Telegram's ~30/s global
+	// limit; sends queue instead of bursting into HTTP 429.
+	SendRatePerSecond int
+	SecretKey         []byte // Required only when TelegramMode is webhook.
+	WebhookURL        string // Required only when TelegramMode is webhook.
 }
 
 // Load reads .env without overriding existing environment variables.
@@ -48,7 +55,7 @@ func Load() (*Config, error) {
 
 func LoadFromLookup(lookup func(string) (string, bool)) (*Config, error) {
 	value := func(name string) string { v, _ := lookup(name); return strings.TrimSpace(v) }
-	cfg := &Config{Token: value("TOKEN"), DatabaseURL: value("DATABASE_URL"), TelegramMode: "polling", TurnTimeout: 2 * time.Minute, SkipTimePenalty: 20 * time.Second, MinTurnTime: 15 * time.Second, WebAddr: ":8080"}
+	cfg := &Config{Token: value("TOKEN"), DatabaseURL: value("DATABASE_URL"), TelegramMode: "polling", TurnTimeout: 2 * time.Minute, SkipTimePenalty: 20 * time.Second, MinTurnTime: 15 * time.Second, WebAddr: ":8080", SendRatePerSecond: 30}
 	if cfg.Token == "" {
 		return nil, ErrMissingToken
 	}
@@ -87,6 +94,20 @@ func LoadFromLookup(lookup func(string) (string, bool)) (*Config, error) {
 	}
 	if v := value("WEB_ADDR"); v != "" {
 		cfg.WebAddr = v
+	}
+	if v := value("OWNER_ID"); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, ErrInvalidOwnerID
+		}
+		cfg.OwnerID = id
+	}
+	if v := value("TELEGRAM_SEND_RATE_LIMIT"); v != "" {
+		rate, err := strconv.Atoi(v)
+		if err != nil || rate <= 0 || rate > 10000 {
+			return nil, ErrInvalidSendRate
+		}
+		cfg.SendRatePerSecond = rate
 	}
 	if cfg.TelegramMode == "webhook" {
 		// Preserve the existing Base64 format; do not accept larger keys or

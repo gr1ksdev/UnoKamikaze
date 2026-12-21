@@ -75,9 +75,23 @@ type Bot struct {
 }
 
 func (b *Bot) SetGroupConfigs(repository groups.Repository) {
-	b.groupConfigs = repository
-	b.cmdHandler.groupConfigs = repository
+	// The database may live far from the bot, so group config, the global
+	// hand-swap default and group titles are served from an in-memory cache
+	// (writes through it stay immediately visible). Every consumer shares
+	// the same wrapper so no path bypasses or duplicates the cache.
+	cached := groups.NewCachedRepository(repository)
+	b.groupConfigs = cached
+	b.cmdHandler.groupConfigs = cached
+	b.cmdHandler.globalSettings = cached
+	b.cbHandler.globalSettings = cached
 	b.updateGroupsService()
+}
+
+// SetOwnerID enables owner-only private commands such as /swap. Zero (the
+// default, no OWNER_ID) keeps them silent for everyone.
+func (b *Bot) SetOwnerID(ownerID int64) {
+	b.cmdHandler.ownerID = ownerID
+	b.cbHandler.ownerID = ownerID
 }
 
 func (b *Bot) SetKnownUsers(repository groups.UserRepository) {
@@ -113,6 +127,7 @@ func (b *Bot) updateGroupsService() {
 	}
 	svc := &groups.Service{
 		Repository:       b.groupConfigs,
+		Global:           b.cmdHandler.globalSettings,
 		LookupMembership: b.lookupMembership,
 	}
 	b.groupsService = svc

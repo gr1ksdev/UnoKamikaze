@@ -1,8 +1,10 @@
 package telegram
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -529,7 +531,7 @@ func TestInlineHandler_DrawTwoStackingDisplay(t *testing.T) {
 	}
 }
 
-func TestInlineHandler_UnoAnnouncedReaction(t *testing.T) {
+func TestInlineHandler_UnoAnnouncedNoReaction(t *testing.T) {
 	mockAPI := newMockBotAPI()
 	svc, _ := game.NewService()
 	renderer := NewRenderer(NewUserCache(100))
@@ -585,21 +587,21 @@ func TestInlineHandler_UnoAnnouncedReaction(t *testing.T) {
 					From:     telego.User{ID: int64(curr), FirstName: "UnoPlayer"},
 				})
 
-				waitForCondition(t, "UNO reaction", func() bool {
-					return len(mockAPI.GetSentReactions()) > 0
+				waitForCondition(t, "UNO announcement", func() bool {
+					mockAPI.mu.Lock()
+					defer mockAPI.mu.Unlock()
+					for _, msg := range mockAPI.SentMessages {
+						if strings.Contains(msg.Text, "UNO!!!") {
+							return true
+						}
+					}
+					return false
 				})
 
-				reactions := mockAPI.GetSentReactions()
-				if len(reactions) == 0 {
-					t.Fatalf("expected SetMessageReaction to be called on UNO announcement")
-				}
-				reaction := reactions[0]
-				if len(reaction.Reaction) == 0 {
-					t.Fatalf("expected at least 1 reaction")
-				}
-				emojiReaction, ok := reaction.Reaction[0].(*telego.ReactionTypeEmoji)
-				if !ok || emojiReaction.Emoji != "🥳" {
-					t.Fatalf("expected 🥳 emoji reaction, got %+v", reaction.Reaction[0])
+				// The UNO shout is a plain message: no reaction is sent, so
+				// the announcement burst stays as small as possible.
+				if reactions := mockAPI.GetSentReactions(); len(reactions) != 0 {
+					t.Fatalf("expected no SetMessageReaction on UNO announcement, got %d", len(reactions))
 				}
 				after, err := svc.PublicView(ctx, gameID)
 				if err != nil {
@@ -614,7 +616,7 @@ func TestInlineHandler_UnoAnnouncedReaction(t *testing.T) {
 				mockAPI.mu.Unlock()
 				found := false
 				for _, msg := range messages {
-					if strings.Contains(msg.Text, "Gritou UNO!") {
+					if strings.Contains(msg.Text, "UNO!!!") && strings.Contains(msg.Text, "UMA") {
 						found = true
 						if !strings.Contains(msg.Text, fmt.Sprintf(`href="tg://user?id=%d"`, expectedTarget)) {
 							t.Fatalf("UNO used previous turn identity: %s", msg.Text)
@@ -972,6 +974,99 @@ func TestGreyStickerPostsTheGameState(t *testing.T) {
 	for _, want := range []string{"🃏 Topo:", "\n\nVez de:", "\n👥 ", "(7) →"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("grey sticker missing %q: %s", want, text)
+		}
+	}
+}
+
+func TestInlineHandShowsPassControlAfterDraw(t *testing.T) {
+	ctx := context.Background()
+	api := newMockBotAPI()
+	svc, _ := game.NewService()
+	renderer := NewRenderer(NewUserCache(100))
+	tokens := NewTokenStore(1000, 100, time.Now, nil)
+	dispatcher := NewDispatcher(nil, nil)
+	defer dispatcher.Stop(2 * time.Second)
+	h := NewInlineHandler(api, svc, renderer, tokens, time.Minute, dispatcher, nil)
+
+	// Drawing never passes the turn on its own, so after a voluntary draw
+	// the hand must always offer the manual pass control — whether or not
+	// the drawn card is playable — and no longer offer drawing again.
+	for attempt := 0; attempt < 50; attempt++ {
+		chatID := game.ChatID(-2001 - int64(attempt))
+		out, err := svc.Create(ctx, game.Actor{PlayerID: 1, ChatID: chatID}, game.CreateRequest{ChatName: "Group UNO", Rules: uno.BotRules()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gameID := out.View.GameID
+		svc.Apply(ctx, game.Actor{PlayerID: 1, ChatID: chatID}, gameID, uno.Action{Type: uno.JoinGame, PlayerID: 1, Revision: 0})
+		svc.Apply(ctx, game.Actor{PlayerID: 2, ChatID: chatID}, gameID, uno.Action{Type: uno.JoinGame, PlayerID: 2, Revision: 1})
+		startOut, err := svc.Apply(ctx, game.Actor{PlayerID: 1, ChatID: chatID}, gameID, uno.Action{Type: uno.StartGame, PlayerID: 1, Revision: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		view := startOut.View
+		if view.Phase != uno.TakingTurn || view.DrawCounter > 0 {
+			continue // opening card effect; try a fresh game
+		}
+		actor := view.CurrentTurn
+		drawOut, err := svc.Apply(ctx, game.Actor{PlayerID: actor, ChatID: chatID}, gameID, uno.Action{
+			Type: uno.DrawCard, PlayerID: actor, Revision: view.Revision,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if drawOut.View.CurrentTurn != actor {
+			t.Fatalf("voluntary draw passed the turn to %d", drawOut.View.CurrentTurn)
+		}
+		results, _ := h.buildPlayerHandResults(ctx, actor, gameID, "")
+		var passToken string
+		for _, result := range results {
+			sticker, ok := result.(*telego.InlineQueryResultCachedSticker)
+			if !ok {
+				continue
+			}
+			switch sticker.StickerFileID {
+			case Stickers["option_pass"]:
+				passToken = sticker.ID
+			case Stickers["option_draw"]:
+				t.Fatal("hand still offers drawing after a voluntary draw")
+			}
+		}
+		if passToken == "" {
+			t.Fatal("hand has no pass control after drawing")
+		}
+		tok, status := tokens.ConsumeAction(passToken, actor)
+		if status != ConsumeOK || tok.Action.Type != uno.PassTurn {
+			t.Fatalf("pass control token = %+v status %v", tok.Action, status)
+		}
+		return
+	}
+	t.Fatal("never got a plain taking-turn opening")
+}
+
+func TestInlineHandler_LogsQueryTrail(t *testing.T) {
+	var buf bytes.Buffer
+	mockAPI := newMockBotAPI()
+	svc, _ := game.NewService()
+	renderer := NewRenderer(NewUserCache(100))
+	tokens := NewTokenStore(1000, 100, time.Now, nil)
+	dispatcher := NewDispatcher(nil, nil)
+	defer dispatcher.Stop(2 * time.Second)
+
+	handler := NewInlineHandler(mockAPI, svc, renderer, tokens, time.Minute, dispatcher,
+		slog.New(slog.NewTextHandler(&buf, nil)))
+	handler.HandleInlineQuery(context.Background(), &telego.InlineQuery{
+		ID:   "q_log_1",
+		From: telego.User{ID: 10, FirstName: "Alice"},
+	})
+
+	logs := buf.String()
+	for _, want := range []string{
+		"inline query received", "query_id=q_log_1", "game_found=false",
+		"inline query answered", "results=1", "fallback=false", "duration_ms=",
+	} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("missing %q in logs: %s", want, logs)
 		}
 	}
 }

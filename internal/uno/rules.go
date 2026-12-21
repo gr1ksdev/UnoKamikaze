@@ -36,8 +36,8 @@ func BotRules() Rules {
 		NoWildFinish:            false,
 		NoWildOnWild:            true,
 		AllowWildDrawFourAlways: true,
-		// Official draw flow: after buying, only the drawn card may be played;
-		// if it is not playable the turn passes automatically.
+		// After buying, only the drawn card may be played; the turn never
+		// passes on its own — the player plays it or passes manually.
 		FreePlayAfterDraw: false,
 	}
 }

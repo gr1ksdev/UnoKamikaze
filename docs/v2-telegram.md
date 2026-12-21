@@ -5,12 +5,14 @@
 - **Comandos ingleses, textos portugueses.** O menu do Telegram é registrado
   nos escopos default/privado/grupo apenas com nomes ingleses e descrições em
   português; não há mais override por chat nem comandos em português.
-- **Troca de mãos com decisão da vítima.** Ao escolher alvo e cor da 🔀, o grupo
-  recebe `🎨 Escolhendo a cor...` + `Vez de:`. A vítima abre `@bot` e vê o sticker
-  de passar (`PassHand`) primeiro, as cartas próprias em stickers — o 🚫 da cor
-  bloqueia (`BlockSwap`) — e as demais em cinza. A janela é silenciosa no grupo
-  quanto à mão da vítima: o turno anunciado é o do próximo jogador. O timeout
-  completa a troca (`AllowSwap`).
+- **Troca de mãos com decisão da vítima.** O narrador chama cada decisão pelo
+  nome, sem linha de vez redundante: escolha do alvo, escolha da cor e a
+  vítima na janela (`🔀 Ciclano, entregue sua mão ou bloqueie a troca:`). A
+  vítima abre `@bot` e vê o sticker de passar (`PassHand`) primeiro, as cartas
+  próprias em stickers — o 🚫 da cor bloqueia (`BlockSwap`) — e as demais em
+  cinza. A janela é silenciosa no grupo quanto à mão da vítima: abre tenha ou
+  não ela o 🚫, e nenhuma mensagem cita a carta de bloqueio nem a cor dela. O
+  timeout completa a troca (`AllowSwap`).
 - **`/stats` com pré-carregamento.** O comando recebe `⏳ Gerando seu card...`
   em resposta; a mensagem é apagada quando o card (ou fallback) chega. Card e
   aviso respondem ao mesmo comando, e o `file_id` em cache evita reupload.
@@ -135,22 +137,22 @@ mencionado.
 O comando `/reset` existe para recuperar um grupo quando uma chamada anterior
 ficou lenta, bloqueada ou deixou estado inconsistente. Ele percorre uma fila de
 recuperação própria, com dois workers e capacidade limitada, portanto não depende
-de espaço na fila normal particionada por `ChatID`.
+de espaço na lane normal do chat.
 
 Antes de alterar o estado, o adapter autentica o remetente. O responsável pela
 partida ativa pode executar o comando diretamente. Outros usuários precisam ser
 confirmados pela API do Telegram como criador ou administrador do grupo. Mensagens
 privadas, tópicos de fórum e remetentes anônimos são recusados explicitamente.
 
-Após a autorização, o dispatcher cancela o contexto da geração anterior daquele
-chat e incrementa sua geração. Tarefas antigas que ainda estejam nas filas são
-descartadas antes da execução. Uma fila dedicada e limpa passa a atender o grupo,
-permitindo `/newgame` imediatamente mesmo se o shard antigo continuar ocupado. O
-serviço remove a partida ativa, os índices de participantes e todo histórico do
+Após a autorização, o dispatcher aposenta a lane daquele chat: cancela o
+contexto dela e marca suas tarefas enfileiradas para descarte antes da
+execução. A próxima tarefa cria uma lane nova e limpa para o grupo,
+permitindo `/newgame` imediatamente mesmo se uma tarefa antiga continuar
+presa ignorando o cancelamento. O serviço remove a partida ativa, os índices de participantes e todo histórico do
 chat; o TokenStore invalida os tokens de cada partida removida. Outros chats não
 são interrompidos.
 
-Cada worker possui uma barreira de recuperação de panic com log do tipo do worker,
+Cada tarefa possui uma barreira de recuperação de panic com log do tipo da tarefa,
 chat e stack trace. Payloads, mãos, tokens e segredos não são incluídos nesse log.
 Cancelamento cooperativo não encerra à força código externo que ignore `context`,
 mas isola esse trabalho da nova geração e impede que ele volte a alterar o estado
@@ -268,9 +270,9 @@ O UnoKamikaze V2 é executado via `./cmd/bot` e consome diretamente a camada de 
                                                  |
                        +-------------------------+-------------------------+
                        |                                                   |
-                       v (8 filas particionadas por ChatID)                v (Fila com 4 workers)
+                       v (lane serial por ChatID, sob demanda)          v (paralelo, teto alto)
             +----------+----------+                               +--------+---------+
-            |    Chat Workers     |                               |  Inline Workers  |
+            |   Lanes por chat    |                               |   Inline paralelo|
             +----------+----------+                               +--------+---------+
                        |                                                   |
        +---------------+---------------+                                   |
@@ -307,6 +309,7 @@ O UnoKamikaze V2 é executado via `./cmd/bot` e consome diretamente a camada de 
   - O cliente HTTP usa timeout de 45s, acima dos 30s do long polling, para dar margem à resposta do Telegram.
   - O telego reaplica long polling a cada 8s após erro de transporte.
   - Em `429`, `getUpdates` respeita integralmente o `retry_after` informado (limitado a 5 minutos) antes de tentar de novo; os demais métodos mantêm no máximo uma repetição curta para não bloquear trabalho visível.
+- **Rate limiter de saída**: toda chamada à Bot API passa pelo `SafeAPICaller`, onde os métodos que entregam ou alteram mensagem (`sendMessage`, `sendRichMessage`, `sendPhoto`, `sendSticker`, `editMessageText`, `editMessageReplyMarkup`, `editMessageCaption`, `deleteMessage`, `setMessageReaction`) esperam numa fila FIFO global limitada a `TELEGRAM_SEND_RATE_LIMIT` envios/s (padrão 30, teto do Telegram; burst de 5). A espera conta no timeout da tarefa e cancelamento libera o lugar sem consumir token. `answerInlineQuery`/`answerCallbackQuery` (críticos em latência), leituras `get*` e comandos administrativos ficam fora da fila. Limites por chat (1 msg/s, 20 msg/min em grupo) não são aplicados, como no upstream: o fluxo do jogo edita a mesma mensagem repetidamente e um balde por chat atrasaria a partida.
 - **Startup seguro**:
   - `GetMe`: valida nome de usuário e flag `SupportsInlineQueries`. Se o modo inline estiver desabilitado, o bot falha no startup orientando o uso do `/setinline` no @BotFather.
   - `GetWebhookInfo`: em polling, um webhook ativo é removido com `drop_pending_updates=false` antes de iniciar o long polling.
@@ -328,16 +331,17 @@ O UnoKamikaze V2 é executado via `./cmd/bot` e consome diretamente a camada de 
     inicia a partida nos grupos.
   - `/help` lista os comandos em blockquote com nomes ingleses e textos em
     português, e registra a origem brasileira baseada no `@unopybot`.
-- **Particionamento por ChatID**:
-  - 8 workers com canais de capacidade 128 dedicados às mensagens, comandos e confirmações de ações agrupados pelo `ChatID`.
-  - Garante ordem estrita de execução para a mesma partida, eliminando condições de corrida entre comandos e jogadas.
-  - Cada tarefa de chat tem timeout de 20s; chats diferentes podem ser processados em paralelo, e vários grupos podem manter partidas simultâneas no mesmo processo.
+- **Lane serial por ChatID**:
+  - Cada chat tem sua própria lane FIFO, criada sob demanda pela primeira tarefa e removida quando fica ociosa; não há partição fixa nem worker compartilhado entre grupos.
+  - Garante ordem estrita de execução para a mesma partida, eliminando condições de corrida entre comandos e jogadas, sem um grupo esperar atrás de outro.
+  - Chats diferentes executam em paralelo até um teto global generoso de 128 tarefas simultâneas; a vaga só é ocupada quando a tarefa chega à frente da lane, então esperar na fila não consome capacidade. A admissão total é limitada a 8192 tarefas de chat no sistema e a 128 tarefas esperando por chat.
+  - Cada tarefa de chat tem timeout de 20s contado do início da execução.
 - **Recuperação por ChatID**:
   - `/reset` entra por uma fila independente com 2 workers e capacidade 32.
-  - Cada reset troca a geração e o contexto do chat; trabalhos antigos são descartados e comandos novos seguem por uma fila limpa dedicada àquele grupo.
-- **Inline Workers**:
-  - 4 workers dedicados a responder consultas inline através de uma fila com capacidade 128.
-  - Não bloqueiam nem são bloqueados por requisições de rede no chat de grupo.
+  - Cada reset aposenta a lane e o contexto do chat; trabalhos antigos enfileirados são descartados e comandos novos seguem por uma lane limpa, sem esperar tarefa antiga presa.
+- **Inline**:
+  - Consultas inline não têm chat para serializar e respondem em paralelo, até 256 ao mesmo tempo, com admissão total limitada a 1024 e timeout de 10s por consulta (espera e execução); consulta que estoura o prazo esperando vaga é descartada em vez de responder atrasada.
+  - Não bloqueiam nem são bloqueadas por requisições de rede no chat de grupo. A jogada escolhida (`ChosenInlineResult`) entra na lane do chat do jogo, como os demais comandos.
 - **Backpressure**:
   - Filas limitadas rejeitam trabalho de forma segura sob sobrecarga sem corromper o estado do jogo.
   - Em webhook, a rejeição vira `503` e o Telegram reenvia o update; em polling, a tarefa descartada não é reenviada.
@@ -419,9 +423,9 @@ Quando `cache_time` é 0, o encoder padrão omite o campo, fazendo o Telegram ad
      - Verificar: O bot atualiza o lobby com 1/10 jogadores inscritos.
    - Jogador 3 digita: `/join`
      - Verificar: O bot atualiza o lobby com 2/10 jogadores inscritos.
-   - Jogador 2 tenta `/start`
-     - Verificar: O bot recusa informando que apenas o responsável (Jogador 1) pode iniciar.
-   - Jogador 1 digita: `/start`
+   - Um espectador (não inscrito) tenta `/start`
+     - Verificar: O bot recusa informando que apenas jogadores inscritos podem iniciar.
+   - Jogador 2 digita: `/start` (qualquer inscrito pode iniciar, mesmo sem o responsável)
      - Verificar: O bot anuncia o início da partida, exibe a carta do topo, o jogador da vez e anexa os botões `🃏 Suas cartas` e `🔄 Atualizar estado`.
 
 3. **Fluxo de Jogada via Inline**:

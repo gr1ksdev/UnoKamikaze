@@ -36,7 +36,9 @@ func TestCommandHandler_NovoEntrarIniciarCancelar(t *testing.T) {
 	})
 
 	lastMsg := mockAPI.LastSentMessage()
-	if !strings.Contains(lastMsg, "Partida de UNO") || !strings.Contains(lastMsg, "Alice") {
+	// New lobby format: the owner is only named once joined (👑 in the list),
+	// so a fresh empty lobby does not mention Alice yet.
+	if !strings.Contains(lastMsg, "Partida de UNO") || !strings.Contains(lastMsg, "0/10 jogadores") {
 		t.Fatalf("expected lobby message, got: %s", lastMsg)
 	}
 
