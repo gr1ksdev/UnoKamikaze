@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"strings"
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
 	"github.com/jackc/pgx/v5"
@@ -230,7 +231,13 @@ func mergeGroupRows(ctx context.Context, tx pgx.Tx, oldChatID, newChatID int64, 
 		{`UPDATE ranking_imports SET chat_id = $2 WHERE chat_id = $1`, &counts.RankingImports},
 	}
 	for _, step := range steps {
-		tag, err := tx.Exec(ctx, step.sql, oldChatID, newChatID)
+		// pgx rejects unused arguments, and the plain deletes of the old
+		// copies reference only $1; pass exactly what each statement uses.
+		args := []any{oldChatID, newChatID}
+		if !strings.Contains(step.sql, "$2") {
+			args = args[:1]
+		}
+		tag, err := tx.Exec(ctx, step.sql, args...)
 		if err != nil {
 			return err
 		}
