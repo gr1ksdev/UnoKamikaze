@@ -11,7 +11,7 @@ A v3 é um **bot de Telegram puro**. Sem Mini App, sem API REST, sem WebSocket:
 tudo acontece dentro do Telegram, com a mão privada no menu inline e o estado
 público no chat do grupo.
 
-- **Um único modo de jogo — Caseiro.** A carta 🔀 Trocar cartas faz parte do
+- **Um único modo de jogo — Regras da Casa.** A carta 🔀 Trocar cartas faz parte do
   baralho (109 cartas) e pode ser desligada por grupo ou globalmente
   (108 cartas). Não há escolha de modo.
 - **Ranking que conta colocação e pontos.** Duas políticas de pontuação
@@ -149,7 +149,7 @@ card (ou o texto de fallback) é entregue. O card também responde ao comando e
 
 `/x1new@SeuBot` abre um desafio no grupo com o lobby vazio: os dois jogadores
 entram pelo botão **Entrar**; com dois inscritos, qualquer membro do grupo pode
-apertar **Jogar**. A partida usa as mesmas regras Caseiro e o mesmo
+apertar **Jogar**. A partida usa as mesmas Regras da Casa e o mesmo
 menu inline das partidas normais.
 
 O vencedor recebe **1 ponto** no duelo e o perdedor nenhum. Esse placar é

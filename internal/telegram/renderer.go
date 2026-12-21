@@ -703,11 +703,11 @@ func (r *Renderer) RenderStatsCaption(stats ranking.PlayerStats, scope string) s
 
 // RenderGroupWelcome formats the introductory message when the bot joins a group.
 func (r *Renderer) RenderGroupWelcome(config groups.Config) string {
-	rankLabel := "Vitória"
+	rankLabel := "vitória"
 	if config.RankingSystem == groups.Updated {
-		rankLabel = "Colocação"
+		rankLabel = "colocação"
 	}
-	return fmt.Sprintf("👋 <b>Olá! Obrigado por adicionar o UnoKamikaze ao grupo!</b>\n\n"+
-		"O bot já está pronto para jogar. As partidas usam o modo <b>Caseiro</b> e o ranking <b>%s</b>.\n\n"+
-		"Use /newgame para iniciar uma partida ou clique no botão abaixo para personalizar as opções do grupo.", rankLabel)
+	return fmt.Sprintf("🎮 <b>Cheguei pra jogar!</b>\n"+
+		"Regras da Casa · ranking por %s\n"+
+		"/newgame pra abrir uma partida · /settings pra personalizar o grupo", rankLabel)
 }

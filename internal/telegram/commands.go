@@ -279,6 +279,21 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 	ctx = withReplyTo(ctx, msg.MessageID)
 
 	isGroup := msg.Chat.Type == "group" || msg.Chat.Type == "supergroup"
+	// Group upgraded to supergroup: Telegram sends a service message in
+	// the old group (migrate_to_chat_id) and one in the new supergroup
+	// (migrate_from_chat_id). Move the group's data and active game to
+	// the new id instead of treating the old group as abandoned. This
+	// must run before observing users, which would create a fresh config
+	// row under the new id and shadow the migrated one.
+	if isGroup && (msg.MigrateToChatID != 0 || msg.MigrateFromChatID != 0) {
+		if msg.MigrateToChatID != 0 {
+			h.handleChatMigration(ctx, msg.Chat.ID, msg.MigrateToChatID)
+		}
+		if msg.MigrateFromChatID != 0 {
+			h.handleChatMigration(ctx, msg.MigrateFromChatID, msg.Chat.ID)
+		}
+		return
+	}
 	// Update user in presentation cache and persistent group directory if From is available
 	if msg.From != nil {
 		h.renderer.userCache.Put(uno.PlayerID(msg.From.ID), msg.From.FirstName, msg.From.Username)
@@ -1322,12 +1337,27 @@ func (h *CommandHandler) HandleMyChatMember(ctx context.Context, update *telego.
 
 	wasAbsent := oldStatus == telego.MemberStatusLeft || oldStatus == telego.MemberStatusBanned
 	isPresent := newStatus == telego.MemberStatusMember || newStatus == telego.MemberStatusAdministrator
+	wasPresent := oldStatus == telego.MemberStatusMember || oldStatus == telego.MemberStatusAdministrator ||
+		oldStatus == telego.MemberStatusCreator || oldStatus == telego.MemberStatusRestricted
+	isAbsent := newStatus == telego.MemberStatusLeft || newStatus == telego.MemberStatusBanned
 
+	// Bot removed (or banned) from the group: erase everything the group
+	// owns. A mere demotion (administrator -> member) is neither absent
+	// nor a join, so it falls through both branches and changes nothing.
+	if wasPresent && isAbsent {
+		h.handleBotRemoved(ctx, chatID)
+		return
+	}
 	if !wasAbsent || !isPresent {
 		return
 	}
 
 	svc := h.getGroupsService()
+	if svc != nil {
+		// Rejoining lifts the removal tombstone before any write below, so
+		// the group starts being observed and configured again.
+		svc.ClearGroupRemoval(ctx, chatID)
+	}
 	if update.Chat.Title != "" && svc != nil {
 		_ = svc.ObserveGroupTitle(ctx, chatID, update.Chat.Title)
 	}
@@ -1470,5 +1500,98 @@ func (h *CommandHandler) handleX1History(ctx context.Context, chatID int64, user
 	}
 	if err := sendX1Rich(ctx, h.bot, chatID, renderX1HistoryRich(name, opponents), renderX1History(name, opponents), replyParameters(ctx)); err != nil {
 		h.logger.WarnContext(ctx, "failed to send duel history", "user_id", userID, "error", err)
+	}
+}
+
+// handleBotRemoved erases a group's data after the bot is removed from it:
+// the active game is discarded without recording a result, group-scoped
+// rows are deleted, and in-memory traces are dropped. Global player
+// history is preserved by the cleanup's construction. It runs in the
+// chat's lane (the dispatcher routes my_chat_member there), so commands
+// queued before the removal finish first and the cache tombstone stops
+// anything later from recreating the group. Failures are logged, never
+// propagated: update processing must not stall on cleanup.
+func (h *CommandHandler) handleBotRemoved(ctx context.Context, chatID int64) {
+	if h.service != nil {
+		if result, err := h.service.DiscardChat(ctx, game.ChatID(chatID)); err != nil {
+			h.logger.WarnContext(ctx, "failed to discard game of removed group", "chat_id", chatID, "error", err)
+		} else {
+			if h.current != nil {
+				h.current.forgetGames(result.GameIDs)
+			}
+			if result.RemovedActive || result.RemovedHistory > 0 {
+				h.logger.InfoContext(ctx, "discarded game of removed group",
+					"chat_id", chatID, "removed_active", result.RemovedActive, "removed_history", result.RemovedHistory)
+			}
+		}
+	}
+	h.ensuredChats.Delete(chatID)
+
+	svc := h.getGroupsService()
+	if svc == nil {
+		return
+	}
+	counts, err := svc.DeleteGroupData(ctx, chatID)
+	if err != nil {
+		// One retry: a transient database failure should not leave the
+		// group's data behind forever. The tombstone is already set, so
+		// nothing recreates rows in between.
+		counts, err = svc.DeleteGroupData(ctx, chatID)
+	}
+	if err != nil {
+		h.logger.WarnContext(ctx, "failed to delete data of removed group", "chat_id", chatID, "error", err)
+		return
+	}
+	h.logger.InfoContext(ctx, "deleted data of removed group",
+		"chat_id", chatID,
+		"configs", counts.Configs,
+		"group_stats", counts.GroupStats,
+		"monthly_stats", counts.MonthlyStats,
+		"completed_games", counts.CompletedGames,
+		"completed_game_players", counts.CompletedGamePlayers,
+		"ranking_imports", counts.RankingImports,
+		"ranking_import_entries", counts.RankingImportEntries,
+		"x1_matches", counts.X1Matches,
+		"known_group_users", counts.KnownGroupUsers)
+}
+
+// handleChatMigration moves a group's data and active game to the new chat
+// id after a supergroup upgrade. Both service messages (old group and new
+// supergroup) call this; the second one finds nothing left to move and is
+// a no-op. Failures are logged, never propagated.
+func (h *CommandHandler) handleChatMigration(ctx context.Context, oldChatID, newChatID int64) {
+	if oldChatID == 0 || newChatID == 0 || oldChatID == newChatID {
+		return
+	}
+	if h.service != nil {
+		if h.service.MigrateChat(ctx, game.ChatID(oldChatID), game.ChatID(newChatID)) {
+			h.logger.InfoContext(ctx, "moved active game to migrated chat",
+				"old_chat_id", oldChatID, "new_chat_id", newChatID)
+		}
+	}
+	if _, ok := h.ensuredChats.Load(oldChatID); ok {
+		h.ensuredChats.Delete(oldChatID)
+		h.ensuredChats.Store(newChatID, struct{}{})
+	}
+	svc := h.getGroupsService()
+	if svc == nil {
+		return
+	}
+	counts, err := svc.MigrateGroupData(ctx, oldChatID, newChatID)
+	if err != nil {
+		h.logger.WarnContext(ctx, "failed to migrate group data",
+			"old_chat_id", oldChatID, "new_chat_id", newChatID, "error", err)
+		return
+	}
+	if counts.Configs > 0 || counts.GroupStats > 0 || counts.CompletedGames > 0 {
+		h.logger.InfoContext(ctx, "migrated group data to supergroup",
+			"old_chat_id", oldChatID, "new_chat_id", newChatID,
+			"configs", counts.Configs,
+			"group_stats", counts.GroupStats,
+			"monthly_stats", counts.MonthlyStats,
+			"completed_games", counts.CompletedGames,
+			"ranking_imports", counts.RankingImports,
+			"x1_matches", counts.X1Matches,
+			"known_group_users", counts.KnownGroupUsers)
 	}
 }

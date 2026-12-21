@@ -91,7 +91,7 @@ no lobby e durante partida, links, Wild/+4, efeitos, placements, escolha de alvo
 e encerramento com dois jogadores. Testes automáticos não substituem esse aceite.
 
 
-## Trocar cartas — exclusivo do Caseiro (2026-09-28)
+## Trocar cartas — exclusivo das Regras da Casa (2026-09-28)
 
 O sticker `CAACAgEAAxkBAAER8VtqteJsR8-zG10NFeLTIZyxuZYsBQACBwkAAkkSsEU562tb90Ja3D0E`
 representa a carta **🔀 Trocar cartas**. Depois de jogá-la, abrir **Suas cartas**
@@ -235,7 +235,7 @@ garantia de comportamento visual idêntico em todos eles. Fontes:
 Executar com um bot de teste, repetindo em polling e webhook:
 
 1. Dois jogadores: finalizar com carta numérica, Reverse, Skip, +2, Wild e +4,
-   nos modos Clássico e Caseiro. Conferir efeitos homologados, escolha de cor,
+   nos modos Clássico e Regras da Casa. Conferir efeitos homologados, escolha de cor,
    colocações e ausência de botão/turno posterior. Com stacking terminal não
    exigir compra extra nem permitir rebater.
 2. Com TURN_TIMEOUT habilitado, concluir próximo ao vencimento e aguardar:

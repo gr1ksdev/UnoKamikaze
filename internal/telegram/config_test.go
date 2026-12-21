@@ -19,6 +19,8 @@ type mockGroupRepo struct {
 	conflictOnRankChange bool
 	globalSwapOn         bool
 	globalErr            error
+	deletedChats         []int64
+	migratedChats        [][2]int64
 }
 
 func newMockGroupRepo() *mockGroupRepo {
@@ -114,6 +116,33 @@ func (m *mockGroupRepo) ObserveGroupTitle(ctx context.Context, chatID int64, tit
 	m.configs[chatID] = c
 	return nil
 }
+
+func (m *mockGroupRepo) DeleteGroupData(_ context.Context, chatID int64) (groups.GroupDataCounts, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.deletedChats = append(m.deletedChats, chatID)
+	if _, ok := m.configs[chatID]; !ok {
+		return groups.GroupDataCounts{}, nil
+	}
+	delete(m.configs, chatID)
+	return groups.GroupDataCounts{Configs: 1}, nil
+}
+
+func (m *mockGroupRepo) MigrateGroupData(_ context.Context, oldChatID, newChatID int64) (groups.GroupDataCounts, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.migratedChats = append(m.migratedChats, [2]int64{oldChatID, newChatID})
+	c, ok := m.configs[oldChatID]
+	if !ok {
+		return groups.GroupDataCounts{}, nil
+	}
+	delete(m.configs, oldChatID)
+	c.ChatID = newChatID
+	m.configs[newChatID] = c
+	return groups.GroupDataCounts{Configs: 1}, nil
+}
+
+func (m *mockGroupRepo) ClearGroupRemoval(context.Context, int64) {}
 
 type mockUserRepo struct {
 	mu        sync.Mutex
@@ -590,7 +619,7 @@ func TestConfig_MyChatMember_RealInstallation(t *testing.T) {
 		t.Fatal("expected welcome message sent")
 	}
 	welcome := h.api.SentMessages[len(h.api.SentMessages)-1]
-	if !strings.Contains(welcome.Text, "Obrigado por adicionar o UnoKamikaze") {
+	if !strings.Contains(welcome.Text, "Cheguei pra jogar!") {
 		t.Fatalf("unexpected welcome text: %s", welcome.Text)
 	}
 	welcomeMarkup, ok := welcome.ReplyMarkup.(*telego.InlineKeyboardMarkup)

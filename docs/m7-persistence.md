@@ -175,7 +175,7 @@ membro. Falha na consulta de associação recusa ação (fail closed).
 
 A UX Telegram de configuração de grupos foi integrada com sucesso:
 - Comando `/config` disponível em grupos para administradores e instalador ativo.
-- Interface em botões inline para alternar Modo (`Clássico` / `Caseiro`) e Ranking (`Vitória` / `Colocação`).
+- Interface em botões inline para alternar Modo (`Clássico` / `Regras da Casa`) e Ranking (`Vitória` / `Colocação`).
 - Tentativa de alternância de ranking em grupos com histórico incompatível recusa a operação com alerta amigável ao usuário via `ErrNeedsProductDecision`, preservando a configuração anterior.
 - Monitoramento de `my_chat_member` captura transições reais de instalação/reentrada (`left`/`kicked` -> `member`/`administrator`), grava `installed_by_user_id` e envia mensagem curta de boas-vindas com botão `[ ⚙️ Configurar ]`. Updates irrelevantes (promoções/demissões) são ignorados.
 
@@ -276,7 +276,7 @@ Os seguintes fluxos e cenários foram homologados manualmente no Telegram real:
 
 ### 5. Configuração do Grupo (`/config`)
 - Comando `/config` operacional em grupos exibindo interface interativa com botões inline;
-- Seleção de modo de jogo padrão (`Clássico` / `Caseiro`) funcionando com persistência;
+- Seleção de modo de jogo padrão (`Clássico` / `Regras da Casa`) funcionando com persistência;
 - Seleção de sistema de ranking (`Vitória` / `Colocação`) funcionando com persistência;
 - Defaults `Classic` + `Updated` operacionais sem necessidade de qualquer configuração prévia;
 - Tentativa de alternar o sistema de ranking em grupo com histórico de pontuações já acumulado no sistema anterior foi devidamente recusada com alerta pop-up (`ErrNeedsProductDecision`) e preservação da configuração original.

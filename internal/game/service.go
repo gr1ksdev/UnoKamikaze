@@ -410,6 +410,32 @@ func (s *Service) ResetChat(ctx context.Context, actor Actor) (ResetResult, erro
 	return s.manager.resetChat(ctx, actor)
 }
 
+// DiscardChat removes every active and retained game for one chat without
+// recording any result. It is the bot-removed-from-group path: the game is
+// interrupted by the removal, so nobody is scored for it. Unlike ResetChat
+// it needs no player authorization; the trusted adapter asserts the
+// platform event. Idempotent: a chat with no game discards nothing.
+func (s *Service) DiscardChat(ctx context.Context, chat ChatID) (ResetResult, error) {
+	if err := checkContext(ctx); err != nil {
+		return ResetResult{}, err
+	}
+	if chat == 0 {
+		return ResetResult{}, ErrInvalidArgument
+	}
+	return s.manager.resetChat(ctx, Actor{ChatID: chat, ChatAdmin: true})
+}
+
+// MigrateChat rekeys a chat's active and retained games to the new chat id
+// after the group is upgraded to a supergroup, so a game in progress
+// survives the upgrade. It reports false when there is nothing to move or
+// the new chat already has an active game of its own.
+func (s *Service) MigrateChat(ctx context.Context, oldChat, newChat ChatID) bool {
+	if checkContext(ctx) != nil || oldChat == 0 || newChat == 0 || oldChat == newChat {
+		return false
+	}
+	return s.manager.migrateChat(ctx, oldChat, newChat)
+}
+
 // SetLocked changes admission policy under the same lock as JoinGame. It does
 // not mutate engine revision, turn deadlines or participants. Owners may be observers.
 func (s *Service) SetLocked(ctx context.Context, actor Actor, id uno.GameID, locked bool) (PublicGameView, bool, error) {

@@ -166,8 +166,9 @@ func TestRankingCommandSharedRendererIsolationAndNoAdmin(t *testing.T) {
 		}
 	}
 	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 999, Type: "private"}, From: &telego.User{ID: 999}, Text: "/ranking@unokamikaze"})
-	if calls != 3 || api.LastSentMessage() != "🏆 Seus rankings\n\nVocê ainda não possui partidas pontuadas neste mês." {
-		t.Fatalf("expected empty private monthly ranking, got %q", api.LastSentMessage())
+	if calls != 3 || len(api.SentRichMessages) != 1 ||
+		!strings.Contains(api.SentRichMessages[0].RichMessage.HTML, "Você ainda não possui partidas pontuadas neste mês.") {
+		t.Fatalf("expected empty private monthly ranking as rich, got %+v", api.SentRichMessages)
 	}
 }
 
@@ -506,15 +507,16 @@ func TestPrivateRankingCommand_ScopesToSenderAndNoButtons(t *testing.T) {
 	if queriedUserID != 777 {
 		t.Fatalf("expected query for user 777, got %d", queriedUserID)
 	}
-	sent := api.LastSentMessage()
-	if !strings.Contains(sent, "🏆 Seus rankings · Setembro") || !strings.Contains(sent, "• Galera · 15,00 pts") {
-		t.Fatalf("unexpected message content: %s", sent)
+	if len(api.SentRichMessages) != 1 {
+		t.Fatalf("expected one rich final, got %+v", api.SentRichMessages)
 	}
-	api.mu.Lock()
-	lastMsg := api.SentMessages[len(api.SentMessages)-1]
-	api.mu.Unlock()
-	if lastMsg.ReplyMarkup != nil {
-		t.Fatalf("expected no buttons or WebApp markup, got: %+v", lastMsg.ReplyMarkup)
+	sent := api.SentRichMessages[0].RichMessage.HTML
+	if !strings.Contains(sent, "🏆 Seus rankings") || !strings.Contains(sent, "Setembro") ||
+		!strings.Contains(sent, "Galera") || !strings.Contains(sent, "15,00 pts") {
+		t.Fatalf("unexpected rich content: %s", sent)
+	}
+	if api.SentRichMessages[0].ReplyMarkup != nil {
+		t.Fatalf("expected no buttons or WebApp markup, got: %+v", api.SentRichMessages[0].ReplyMarkup)
 	}
 }
 

@@ -196,14 +196,14 @@ func (h *CommandHandler) handlePrivateRanking(ctx context.Context, chatID int64,
 	readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	rankings, err := h.rankingService.ListUserMonthlyRankings(readCtx, userID)
 	cancel()
-	sendCtx, cancelSend := context.WithTimeout(ctx, 10*time.Second)
-	defer cancelSend()
 	if err != nil {
+		sendCtx, cancelSend := context.WithTimeout(ctx, 10*time.Second)
+		defer cancelSend()
 		h.logger.WarnContext(ctx, "failed to read private monthly ranking", "chat_id", chatID, "user_id", userID, "error", err)
 		h.reply(sendCtx, chatID, "⚠️ Não foi possível consultar seu ranking. Tente /ranking novamente.", nil)
 		return
 	}
-	h.reply(sendCtx, chatID, RenderUserMonthlyRankings(rankings), nil)
+	h.sendPrivateRankingRich(ctx, chatID, rankings)
 }
 
 func (h *CommandHandler) gameMarkup(view game.PublicGameView) *telego.InlineKeyboardMarkup {

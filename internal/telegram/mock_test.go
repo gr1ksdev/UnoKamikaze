@@ -28,6 +28,9 @@ type mockBotAPI struct {
 	SentMessages            []telego.SendMessageParams
 	SentRichMessages        []telego.SendRichMessageParams
 	SendRichMessageErr      error
+	SentRichDrafts          []telego.SendRichMessageDraftParams
+	SendRichDraftErr        error
+	RichCallOrder           []string
 	SentStickers            []telego.SendStickerParams
 	SentPhotos              []telego.SendPhotoParams
 	SendPhotoErr            error
@@ -192,12 +195,23 @@ func (m *mockBotAPI) SendMessage(ctx context.Context, params *telego.SendMessage
 	return &telego.Message{MessageID: len(m.SentMessages)}, nil
 }
 
+func (m *mockBotAPI) SendRichMessageDraft(ctx context.Context, params *telego.SendRichMessageDraftParams) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if params != nil {
+		m.SentRichDrafts = append(m.SentRichDrafts, *params)
+	}
+	m.RichCallOrder = append(m.RichCallOrder, "draft")
+	return m.SendRichDraftErr
+}
+
 func (m *mockBotAPI) SendRichMessage(ctx context.Context, params *telego.SendRichMessageParams) (*telego.Message, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if params != nil {
 		m.SentRichMessages = append(m.SentRichMessages, *params)
 	}
+	m.RichCallOrder = append(m.RichCallOrder, "final")
 	if m.SendRichMessageErr != nil {
 		return nil, m.SendRichMessageErr
 	}

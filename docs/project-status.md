@@ -27,7 +27,7 @@ do produto v2. Não há frontend, não há endpoints, não há segunda interface
 | Cache de avatares (`internal/media`) | removido |
 | Import de ranking legado (`internal/rankingimport`) | removido |
 | Ranking global, perfil e salas livres | removidos |
-| Dois modos (Clássico e Caseiro) | **um modo: Caseiro** |
+| Dois modos (Clássico e Regras da Casa) | **um modo: Regras da Casa** |
 | `/play`, `/privacidade`, `/dar` | removidos |
 | `g_<GameID>_<revision>` visível no campo de texto | **nada visível** |
 | Estado detalhado em toda mensagem | só a ação e `Vez de: Fulano` |
@@ -44,7 +44,7 @@ removidos, e a imagem Docker deixou de ter runtime Node.
 | Engine (`internal/uno`) | IMPLEMENTED + HOMOLOGATED | regras, invariantes, lifecycle | interno e Telegram real | copy-on-write, revisão estrita |
 | Aplicação (`internal/game`) | IMPLEMENTED + HOMOLOGATED | autorização, views, concorrência | interno e Telegram real | isolamento por partida |
 | Adapter Telegram | IMPLEMENTED + HOMOLOGATED | handlers, comandos, callbacks | Telegram real | tokens de uso único |
-| Modo Caseiro | IMPLEMENTED + HOMOLOGATED | engine, serviço, inline, renderer | Telegram real | único modo agora |
+| Regras da Casa | IMPLEMENTED + HOMOLOGATED | engine, serviço, inline, renderer | Telegram real | único modo agora |
 | Ranking Vitória/Colocação | IMPLEMENTED; N=1 PENDENTE DE HOMOLOGAÇÃO | cálculo, elegibilidade, monthly | Telegram real (N≥2) | política `completed-placements-v1`; N=1 agora pontua |
 | `/skip` | IMPLEMENTED + HOMOLOGATED | engine, serviço, comando | Telegram real | em uso |
 | `/kick` | IMPLEMENTED + HOMOLOGATED | engine, serviço, comando | Telegram real | em uso |
@@ -79,9 +79,22 @@ removidos, e a imagem Docker deixou de ter runtime Node.
 
 ### Modo único
 
-O Caseiro é o único modo. O grupo não guarda mais o modo padrão e `/newgame`
+As Regras da Casa são o único modo. O grupo não guarda mais o modo padrão e `/newgame`
 ignora seus argumentos. A engine continua genérica — `ClassicRules()` e
-`BotRules()` existem para os testes.
+`BotRules()` existem para os testes. "Regras da Casa" é só o nome visível ao
+jogador (boas-vindas, ajuda, settings); por dentro o identificador continua
+`CaseiroRules()` e o valor salvo `caseiro`, sem migration de renomeação.
+
+### Saída do grupo apaga os dados do grupo
+
+Quando o bot é removido ou banido de um grupo, tudo que é do grupo é apagado:
+configuração, rankings do grupo (geral e mensal), partidas concluídas naquele
+grupo, imports de ranking, linhas de duelo do grupo, diretório de usuários do
+grupo e a partida em andamento (descartada sem gravar resultado). O histórico
+global do jogador (`player_individual_stats`, `x1_duel_stats`) é preservado.
+Rebaixamento de admin não apaga nada. Grupo que vira supergrupo não apaga:
+config, rankings e partida ativa migram para o novo `chat_id`. Se o bot
+voltar ao grupo, ele recomeça limpo e manda as boas-vindas de novo.
 
 ### Comandos em inglês, textos em português
 
