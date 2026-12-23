@@ -36,9 +36,8 @@ func TestCommandHandler_NovoEntrarIniciarCancelar(t *testing.T) {
 	})
 
 	lastMsg := mockAPI.LastSentMessage()
-	// New lobby format: the owner is only named once joined (👑 in the list),
-	// so a fresh empty lobby does not mention Alice yet.
-	if !strings.Contains(lastMsg, "Partida de UNO") || !strings.Contains(lastMsg, "0/10 jogadores") {
+	// The lobby names no players and shows no owner.
+	if !strings.Contains(lastMsg, "Lobby iniciado!") || strings.Contains(lastMsg, "Alice") {
 		t.Fatalf("expected lobby message, got: %s", lastMsg)
 	}
 
@@ -57,13 +56,19 @@ func TestCommandHandler_NovoEntrarIniciarCancelar(t *testing.T) {
 
 	// 2. /join by Bob (ID 2)
 	cmdHandler.HandleMessage(ctx, &telego.Message{
-		Chat: telego.Chat{ID: chatID, Type: "supergroup", Title: "UNO Fun"},
-		From: &telego.User{ID: 2, FirstName: "Bob", Username: "bob"},
-		Text: "/join@unokamikaze",
+		MessageID: 42,
+		Chat:      telego.Chat{ID: chatID, Type: "supergroup", Title: "UNO Fun"},
+		From:      &telego.User{ID: 2, FirstName: "Bob", Username: "bob"},
+		Text:      "/join@unokamikaze",
 	})
+	// Confirmation first, in reply to the /join command; lobby after it.
+	confirmation := mockAPI.SentMessages[len(mockAPI.SentMessages)-2]
+	if confirmation.Text != "Você entrou na partida" || confirmation.ReplyParameters == nil || confirmation.ReplyParameters.MessageID != 42 {
+		t.Fatalf("expected join confirmation in reply to the command, got: %+v", confirmation)
+	}
 	lastMsg = mockAPI.LastSentMessage()
-	if !strings.Contains(lastMsg, "Bob") || !strings.Contains(lastMsg, "1/10") {
-		t.Fatalf("expected Bob in lobby, got: %s", lastMsg)
+	if strings.Contains(lastMsg, "Bob") || !strings.Contains(lastMsg, "pelo menos 2 jogadores") {
+		t.Fatalf("expected nameless lobby asking for a second player, got: %s", lastMsg)
 	}
 
 	// 3. /kill attempted by Bob (ID 2) -> should be forbidden because Alice (1) is owner!
@@ -262,7 +267,7 @@ func TestCommandHandler_FiltersAndAliases(t *testing.T) {
 		From: &telego.User{ID: 10, FirstName: "Creator"},
 		Text: "/newgame@UNOKAMIKAZE",
 	})
-	if !strings.Contains(mockAPI.LastSentMessage(), "Partida de UNO") {
+	if !strings.Contains(mockAPI.LastSentMessage(), "Lobby iniciado!") {
 		t.Fatalf("expected /newgame@UNOKAMIKAZE to work, got: %s", mockAPI.LastSentMessage())
 	}
 	// Verify creator is NOT auto-enrolled (0 players in lobby)
@@ -671,7 +676,7 @@ func TestCommandHandler_EntrarRoomLockedAndReentry(t *testing.T) {
 		From: &telego.User{ID: 3, FirstName: "Player3"},
 		Text: "/join@unokamikaze",
 	})
-	if !strings.Contains(mockAPI.LastSentMessage(), "entrou na partida em andamento") {
+	if !strings.Contains(mockAPI.LastSentMessage(), "Você entrou na partida") {
 		t.Fatalf("expected rejoin message, got: %s", mockAPI.LastSentMessage())
 	}
 }
@@ -921,7 +926,7 @@ func TestNovoCommandReplacesUnstartedLobbyAndProtectsStartedGame(t *testing.T) {
 
 	// Verify clean lobby message was sent
 	lastMsg := mockAPI.LastSentMessage()
-	if !strings.Contains(lastMsg, "Partida de UNO") || !strings.Contains(lastMsg, "Nenhum jogador inscrito ainda") {
+	if !strings.Contains(lastMsg, "Lobby iniciado!") || !strings.Contains(lastMsg, "pelo menos 2 jogadores") {
 		t.Fatalf("expected lobby message, got: %s", lastMsg)
 	}
 

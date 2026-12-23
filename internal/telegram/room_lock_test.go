@@ -26,9 +26,9 @@ func TestRoomLockCommands(t *testing.T) {
 		}
 	}
 	send(99, "/close", "Nenhuma partida ativa")
-	send(99, "/newgame", "Partida de UNO")
-	send(1, "/join", "1/10")
-	send(2, "/join", "2/10")
+	send(99, "/newgame", "Lobby iniciado!")
+	send(1, "/join", "pelo menos 2 jogadores")
+	send(2, "/join", "inicie o jogo com /start")
 	for _, active := range []bool{false, true} {
 		if active {
 			send(1, "/start", "Partida iniciada")
@@ -41,7 +41,7 @@ func TestRoomLockCommands(t *testing.T) {
 		send(99, "/open", "🔓 A partida foi destrancada.\nNovos jogadores podem entrar novamente.")
 		send(99, "/open", "🔓 A partida já está aberta.")
 	}
-	send(3, "/join", "entrou na partida em andamento")
+	send(3, "/join", "Você entrou na partida")
 	summary, _ := svc.FindChatGame(t.Context(), -10)
 	view, _ := svc.PublicView(t.Context(), summary.GameID)
 	if view.OwnerID != 99 || len(view.Players) != 3 || view.Phase != uno.TakingTurn {
@@ -49,8 +49,8 @@ func TestRoomLockCommands(t *testing.T) {
 	}
 	send(99, "/kill", "Partida cancelada")
 	send(99, "/open", "Nenhuma partida ativa")
-	send(99, "/newgame", "Partida de UNO")
-	send(4, "/join", "1/10")
+	send(99, "/newgame", "Lobby iniciado!")
+	send(4, "/join", "pelo menos 2 jogadores")
 	for _, text := range []string{"/close", "Impede novos jogadores de entrar", "/open", "Permite novas entradas"} {
 		if !strings.Contains(r.RenderHelp("unokamikaze"), text) {
 			t.Fatal("help missing", text)

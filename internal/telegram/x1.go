@@ -42,16 +42,6 @@ func (t *x1Tracker) Set(id uno.GameID, chatID int64, messageID int) {
 	t.byGame[id] = x1Challenge{ChatID: chatID, MessageID: messageID}
 }
 
-func (t *x1Tracker) Get(id uno.GameID) (x1Challenge, bool) {
-	if t == nil {
-		return x1Challenge{}, false
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	c, ok := t.byGame[id]
-	return c, ok
-}
-
 func (t *x1Tracker) Delete(id uno.GameID) {
 	if t == nil {
 		return

@@ -19,7 +19,6 @@ import (
 	"github.com/gr1ksdev/UnoKamikaze/assets"
 	xdraw "golang.org/x/image/draw"
 	xfont "golang.org/x/image/font"
-	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
 )
 
@@ -48,21 +47,6 @@ func sfntTable(data []byte, tag string) []byte {
 }
 
 func isRichEmoji(r rune) bool { return r >= 0x1F000 && r <= 0x1FAFF }
-
-// baseHasGlyph reports whether the original DejaVu face can draw r.
-func baseHasGlyph(r rune) bool {
-	f, err := loadFont()
-	if err != nil {
-		return false
-	}
-	face, err := opentype.NewFace(f, &opentype.FaceOptions{Size: 48, DPI: 72})
-	if err != nil {
-		return false
-	}
-	defer face.Close()
-	_, _, ok := face.GlyphBounds(r)
-	return ok
-}
 
 // fallbackFont picks a bundled font for glyphs DejaVu lacks.
 func fallbackFont(r rune) []byte {

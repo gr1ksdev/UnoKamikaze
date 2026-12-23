@@ -168,11 +168,11 @@ func TestGameplayChoicesMentionsEscapingAndPlacements(t *testing.T) {
 	}
 }
 
-func TestConfirmationNarratesDrawSkipAndAccumulatedPenalty(t *testing.T) {
+func TestConfirmationNarratesDrawAndAccumulatedPenalty(t *testing.T) {
 	r, v := polishFixture()
 
-	// Voluntary buy of an unplayable card: the turn already moved in the same
-	// action, so the narrator describes the pass without naming the card.
+	// A voluntary buy never moves the turn by itself; even a hand-built
+	// outcome pointing at the next player gets no pass narration.
 	v.CurrentTurn = 33
 	v.DrawCounter = 0
 	out := game.Outcome{View: v, Events: []uno.Event{
@@ -180,7 +180,10 @@ func TestConfirmationNarratesDrawSkipAndAccumulatedPenalty(t *testing.T) {
 		{Type: uno.TurnChanged, PlayerID: 33},
 	}}
 	text := plainGameplay(r.RenderActionConfirmation(22, uno.Action{Type: uno.DrawCard}, out))
-	requireGameplay(t, text, "⏭️ Mezi comprou e passou a vez.", "Vez de: Jeesttin")
+	requireGameplay(t, text, "Vez de: Jeesttin")
+	if strings.Contains(text, "comprou e passou") {
+		t.Fatalf("voluntary buy was narrated as an automatic pass: %s", text)
+	}
 	if strings.Contains(text, "Compra acumulada") {
 		t.Fatalf("accumulated line leaked into a plain buy: %s", text)
 	}

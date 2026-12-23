@@ -142,8 +142,11 @@ func TestRenderer_RenderLobbyAndState(t *testing.T) {
 	}
 
 	lobbyText := renderer.RenderLobby(lobbyView)
-	if !strings.Contains(lobbyText, "Alice") || !strings.Contains(lobbyText, "Bob") {
-		t.Errorf("expected players in lobby text: %s", lobbyText)
+	if strings.Contains(lobbyText, "Alice") || strings.Contains(lobbyText, "Bob") || strings.Contains(lobbyText, "👑") {
+		t.Errorf("lobby must name no players and show no owner: %s", lobbyText)
+	}
+	if !strings.Contains(lobbyText, "Lobby iniciado!") {
+		t.Errorf("expected lobby title: %s", lobbyText)
 	}
 	if !strings.Contains(lobbyText, "/start") {
 		t.Errorf("expected /start mentioned for 2+ players: %s", lobbyText)
@@ -315,9 +318,14 @@ func TestRendererMentionTargetsFollowResultingTurn(t *testing.T) {
 			}
 			text := r.RenderPublicState(v)
 			if tc.phase == uno.Lobby {
+				// The lobby mentions nobody: no names, no owner.
 				text = r.RenderLobby(v)
+				if strings.Contains(text, "tg://user") {
+					t.Fatalf("lobby must not mention anyone: %s", text)
+				}
+			} else {
+				assertMentionTargets(t, text, cache, tc.real, 999)
 			}
-			assertMentionTargets(t, text, cache, tc.real, 999)
 			for _, action := range []uno.ActionType{uno.PlayCard, uno.DrawCard, uno.PassTurn, uno.ChooseColor} {
 				out := game.Outcome{View: v, Events: []uno.Event{
 					{Type: uno.CardsDrawn, PlayerID: 11, Count: 2},

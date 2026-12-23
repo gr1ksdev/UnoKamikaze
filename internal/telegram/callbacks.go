@@ -39,10 +39,6 @@ func (h *CallbackHandler) SetGroupsService(s *groups.Service) {
 	h.groupsService = s
 }
 
-func (h *CallbackHandler) SetKnownUsers(r groups.UserRepository) {
-	h.knownUsers = r
-}
-
 func (h *CallbackHandler) getGroupsService() *groups.Service {
 	return h.groupsService
 }

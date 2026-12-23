@@ -65,7 +65,6 @@ func (b *Bot) SetFinalizer(f *game.Finalizer) { b.finalizer = f }
 func (b *Bot) NotifyCommitted(ctx context.Context, result ranking.Result) {
 	b.notifyPoints(ctx, result)
 }
-func (b *Bot) Username() string { value, _ := b.usernamePublic.Load().(string); return value }
 
 func (b *Bot) notifyPoints(ctx context.Context, result ranking.Result) {
 	if result.RoomType == ranking.RoomDuel {

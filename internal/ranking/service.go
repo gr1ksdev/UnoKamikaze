@@ -77,19 +77,6 @@ func (s *Service) ListGroupRanking(ctx context.Context, chatID int64) (GroupRank
 	return s.Repository.ListGroupRanking(ctx, chatID, s.now())
 }
 
-func (s *Service) ListGroupRankingAt(ctx context.Context, chatID int64, at time.Time) (GroupRanking, error) {
-	if chatID == 0 {
-		return GroupRanking{}, ErrInvalid
-	}
-	if s == nil || s.Repository == nil {
-		return GroupRanking{}, errors.New("ranking: reading is not configured")
-	}
-	if at.IsZero() {
-		at = s.now()
-	}
-	return s.Repository.ListGroupRanking(ctx, chatID, at)
-}
-
 func (s *Service) ListUserMonthlyRankings(ctx context.Context, userID int64) (UserMonthlyRankings, error) {
 	if userID <= 0 {
 		return UserMonthlyRankings{}, ErrInvalid
@@ -98,19 +85,6 @@ func (s *Service) ListUserMonthlyRankings(ctx context.Context, userID int64) (Us
 		return UserMonthlyRankings{}, errors.New("ranking: reading is not configured")
 	}
 	return s.Repository.ListUserMonthlyRankings(ctx, userID, s.now())
-}
-
-func (s *Service) ListUserMonthlyRankingsAt(ctx context.Context, userID int64, at time.Time) (UserMonthlyRankings, error) {
-	if userID <= 0 {
-		return UserMonthlyRankings{}, ErrInvalid
-	}
-	if s == nil || s.Repository == nil {
-		return UserMonthlyRankings{}, errors.New("ranking: reading is not configured")
-	}
-	if at.IsZero() {
-		at = s.now()
-	}
-	return s.Repository.ListUserMonthlyRankings(ctx, userID, at)
 }
 
 // FormatScore formats stored nonnegative hundredths without recalculation or floats.

@@ -138,28 +138,28 @@ func TestRenderLobbyStates(t *testing.T) {
 		{
 			name:    "normal",
 			players: []game.PublicPlayer{player(1), player(2), player(3)},
-			want:    "🎮 <b>Partida de UNO</b> · 3/10 jogadores\n\n1. Ana 👑\n2. Beto\n3. Caio\n\n/join pra entrar · /start pra iniciar",
+			want:    "🃏 Lobby iniciado! Use /join para entrar e inicie o jogo com /start.",
 		},
 		{
 			name:    "one player",
 			players: []game.PublicPlayer{player(1)},
-			want:    "🎮 <b>Partida de UNO</b> · 1/10 jogadores\n\n1. Ana 👑\n\n/join pra entrar · mínimo de 2 jogadores pra iniciar",
+			want:    "🃏 Lobby iniciado! Use /join para entrar. São necessários pelo menos 2 jogadores para iniciar com /start.",
 		},
 		{
 			name:    "locked",
 			players: []game.PublicPlayer{player(1), player(2), player(3)},
 			locked:  true,
-			want:    "🎮 <b>Partida de UNO</b> · 3/10 jogadores\n\n1. Ana 👑\n2. Beto\n3. Caio\n\n🔒 Partida trancada · /start pra iniciar",
+			want:    "🔒 Lobby trancado! Inicie o jogo com /start.",
 		},
 		{
 			name:    "locked with one player",
 			players: []game.PublicPlayer{player(1)},
 			locked:  true,
-			want:    "🎮 <b>Partida de UNO</b> · 1/10 jogadores\n\n1. Ana 👑\n\n🔒 Partida trancada · mínimo de 2 jogadores pra iniciar",
+			want:    "🔒 Lobby trancado! São necessários pelo menos 2 jogadores para iniciar com /start.",
 		},
 		{
 			name: "empty",
-			want: "🎮 <b>Partida de UNO</b> · 0/10 jogadores\n\n<i>Nenhum jogador inscrito ainda.</i>\n\n/join pra entrar · mínimo de 2 jogadores pra iniciar",
+			want: "🃏 Lobby iniciado! Use /join para entrar. São necessários pelo menos 2 jogadores para iniciar com /start.",
 		},
 	}
 	for _, tc := range cases {

@@ -193,36 +193,18 @@ func (r *Renderer) PlayerLink(id uno.PlayerID, view game.PublicGameView) string 
 }
 
 // RenderLobby returns formatted text for a newly created or joined lobby.
-// The 👑 marks the owner in the player list; any joined player may start.
+// It names no players and shows no owner; any joined player may start.
 func (r *Renderer) RenderLobby(view game.PublicGameView) string {
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("🎮 <b>Partida de UNO</b> · %d/10 jogadores\n\n", len(view.Players)))
-
-	if len(view.Players) == 0 {
-		sb.WriteString("<i>Nenhum jogador inscrito ainda.</i>\n")
-	} else {
-		for i, p := range view.Players {
-			sb.WriteString(fmt.Sprintf("%d. %s", i+1, r.PlayerLink(p.ID, view)))
-			if p.ID == view.OwnerID {
-				sb.WriteString(" 👑")
-			}
-			sb.WriteString("\n")
-		}
-	}
-
-	sb.WriteString("\n")
 	switch {
 	case view.Locked && len(view.Players) >= 2:
-		sb.WriteString(fmt.Sprintf("🔒 Partida trancada · %s pra iniciar", commandName(cmdStart)))
+		return fmt.Sprintf("🔒 Lobby trancado! Inicie o jogo com %s.", commandName(cmdStart))
 	case view.Locked:
-		sb.WriteString("🔒 Partida trancada · mínimo de 2 jogadores pra iniciar")
+		return fmt.Sprintf("🔒 Lobby trancado! São necessários pelo menos 2 jogadores para iniciar com %s.", commandName(cmdStart))
 	case len(view.Players) >= 2:
-		sb.WriteString(fmt.Sprintf("%s pra entrar · %s pra iniciar", commandName(cmdJoin), commandName(cmdStart)))
+		return fmt.Sprintf("🃏 Lobby iniciado! Use %s para entrar e inicie o jogo com %s.", commandName(cmdJoin), commandName(cmdStart))
 	default:
-		sb.WriteString(fmt.Sprintf("%s pra entrar · mínimo de 2 jogadores pra iniciar", commandName(cmdJoin)))
+		return fmt.Sprintf("🃏 Lobby iniciado! Use %s para entrar. São necessários pelo menos 2 jogadores para iniciar com %s.", commandName(cmdJoin), commandName(cmdStart))
 	}
-
-	return sb.String()
 }
 
 func placementLabel(position int) string {
@@ -445,16 +427,6 @@ func (r *Renderer) RenderActionConfirmation(actorID uno.PlayerID, action uno.Act
 			}
 		}
 	}
-	// A voluntary buy whose card cannot be played passes the turn in the same
-	// action. Narrate that lightly without naming the drawn card.
-	if prefix == "" && action.Type == uno.DrawCard && !outcome.View.Closed && outcome.View.CurrentTurn != actorID {
-		for _, ev := range outcome.Events {
-			if ev.Type == uno.CardsDrawn && ev.Count == 1 {
-				prefix = fmt.Sprintf("⏭️ %s comprou e passou a vez.", r.PlayerLink(actorID, outcome.View))
-				break
-			}
-		}
-	}
 	if outcome.View.Closed || outcome.View.Phase == uno.Finished {
 		final := r.renderClosedState(outcome.View)
 		if prefix == "" {
@@ -524,7 +496,7 @@ func writeRulesBlock(sb *strings.Builder) {
 	sb.WriteString("📜 <b>Regras</b>\n")
 	sb.WriteString("• <b>Objetivo:</b> zerar a mão. A partida segue até restar um jogador; a ordem de saída define a colocação.\n")
 	sb.WriteString("• <b>Cartas:</b> 7 por jogador. Jogue uma carta da cor ativa ou com o mesmo número/símbolo. Coringa e +4 escolhem a cor.\n")
-	sb.WriteString("• <b>Comprar:</b> sem jogada, compre 1 carta. Se ela servir, jogue-a ou passe; se não, a vez passa. Uma compra por turno.\n")
+	sb.WriteString("• <b>Comprar:</b> sem jogada, compre 1 carta. Depois de comprar, jogue a carta comprada se ela servir ou passe a vez manualmente. Uma compra por turno.\n")
 	sb.WriteString("• <b>Efeitos:</b> 🚫 pula o próximo; 🔄 inverte a direção (com 2 jogadores, funciona como 🚫); +2 e +4 fazem o próximo comprar e perder a vez.\n")
 	sb.WriteString("• <b>Empilhamento:</b> +2 sobre +2, +4 sobre +4, +4 sobre +2 e +2 da cor escolhida sobre +4. Quem não empilhar compra o total acumulado.\n")
 	sb.WriteString("• <b>Blefe do +4:</b> o alvo pode contestar no menu. Se o autor tinha a cor ativa, ele compra a penalidade; se não tinha, quem contestou compra a penalidade + 2 cartas.\n")
