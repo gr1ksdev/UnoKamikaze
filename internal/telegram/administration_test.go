@@ -211,7 +211,8 @@ func TestLobbyButtonStartsTheGame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lobby := api.SentMessages[len(api.SentMessages)-1]
+	// The lobby message is the one from /newgame; /join only confirms entry.
+	lobby := api.SentMessages[0]
 	if strings.Contains(lobby.Text, "Regras:") {
 		t.Fatalf("rules line still present in lobby: %s", lobby.Text)
 	}

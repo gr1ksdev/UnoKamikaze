@@ -27,8 +27,8 @@ func TestRoomLockCommands(t *testing.T) {
 	}
 	send(99, "/close", "Nenhuma partida ativa")
 	send(99, "/newgame", "Lobby iniciado!")
-	send(1, "/join", "pelo menos 2 jogadores")
-	send(2, "/join", "inicie o jogo com /start")
+	send(1, "/join", "Você entrou na partida")
+	send(2, "/join", "Você entrou na partida")
 	for _, active := range []bool{false, true} {
 		if active {
 			send(1, "/start", "Partida iniciada")
@@ -50,7 +50,7 @@ func TestRoomLockCommands(t *testing.T) {
 	send(99, "/kill", "Partida cancelada")
 	send(99, "/open", "Nenhuma partida ativa")
 	send(99, "/newgame", "Lobby iniciado!")
-	send(4, "/join", "pelo menos 2 jogadores")
+	send(4, "/join", "Você entrou na partida")
 	for _, text := range []string{"/close", "Impede novos jogadores de entrar", "/open", "Permite novas entradas"} {
 		if !strings.Contains(r.RenderHelp("unokamikaze"), text) {
 			t.Fatal("help missing", text)

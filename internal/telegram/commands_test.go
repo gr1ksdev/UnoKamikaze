@@ -61,14 +61,20 @@ func TestCommandHandler_NovoEntrarIniciarCancelar(t *testing.T) {
 		From:      &telego.User{ID: 2, FirstName: "Bob", Username: "bob"},
 		Text:      "/join@unokamikaze",
 	})
-	// Confirmation first, in reply to the /join command; lobby after it.
-	confirmation := mockAPI.SentMessages[len(mockAPI.SentMessages)-2]
+	// Confirmation only, in reply to the /join command: the lobby message
+	// from /newgame is not resent.
+	confirmation := mockAPI.SentMessages[len(mockAPI.SentMessages)-1]
 	if confirmation.Text != "Você entrou na partida" || confirmation.ReplyParameters == nil || confirmation.ReplyParameters.MessageID != 42 {
 		t.Fatalf("expected join confirmation in reply to the command, got: %+v", confirmation)
 	}
-	lastMsg = mockAPI.LastSentMessage()
-	if strings.Contains(lastMsg, "Bob") || !strings.Contains(lastMsg, "pelo menos 2 jogadores") {
-		t.Fatalf("expected nameless lobby asking for a second player, got: %s", lastMsg)
+	lobbyCount := 0
+	for _, sent := range mockAPI.SentMessages {
+		if strings.Contains(sent.Text, "Lobby iniciado!") {
+			lobbyCount++
+		}
+	}
+	if lobbyCount != 1 {
+		t.Fatalf("expected lobby message exactly once (from /newgame), got %d", lobbyCount)
 	}
 
 	// 3. /kill attempted by Bob (ID 2) -> should be forbidden because Alice (1) is owner!

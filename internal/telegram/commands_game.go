@@ -185,10 +185,10 @@ func (h *CommandHandler) handleEntrar(ctx context.Context, actorID uno.PlayerID,
 	}
 
 	if outcome.View.Phase == uno.Lobby {
-		// Confirmation in reply to the /join command, then the lobby
-		// message again so the group sees how to enter and start.
+		// Confirmation only, in reply to the /join command. The lobby
+		// message was already posted by /newgame (its start button stays
+		// valid); resending it on every join just repeats it in the chat.
 		h.reply(ctx, int64(chatID), "Você entrou na partida", nil)
-		h.reply(ctx, int64(chatID), h.renderer.RenderLobby(outcome.View), h.gameMarkup(outcome.View))
 	} else {
 		msg := "Você entrou na partida"
 		if turn := h.renderer.RenderTurn(outcome.View); turn != "" {
