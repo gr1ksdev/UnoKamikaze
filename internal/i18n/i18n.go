@@ -149,20 +149,20 @@ const (
 	RankingErrorPrivate  Key = "ranking_error_private"
 	RankingGroupFallback Key = "ranking_group_fallback" // %d = chat id
 
-	MyStatsTitle      Key = "my_stats_title"
-	CardPointsMonth   Key = "card_points_month"
-	CardGames         Key = "card_games"
-	CardWins          Key = "card_wins"
-	CardPointsPerGame Key = "card_points_per_game"
-	CardAvgPosition   Key = "card_avg_position"
-	CardCurrentStreak Key = "card_current_streak"
-	CardBestStreak    Key = "card_best_streak"
-	CardNotLast       Key = "card_not_last"
-	CardLastPlace     Key = "card_last_place"
-	CardGroup         Key = "card_group" // %s = group title
-	CardAllGroups     Key = "card_all_groups"
-	CardPlace         Key = "card_place" // %s = ordinal, e.g. 2º
-	CardBadge         Key = "card_badge" // %s = ranking system name
+	MyStatsTitle           Key = "my_stats_title"
+	CardPointsMonth        Key = "card_points_month"
+	CardGames              Key = "card_games"
+	CardWins               Key = "card_wins"
+	CardPointsPerGame      Key = "card_points_per_game"
+	CardAvgPosition        Key = "card_avg_position"
+	CardCurrentStreak      Key = "card_current_streak"
+	CardBestStreak         Key = "card_best_streak"
+	CardNotLast            Key = "card_not_last"
+	CardLastPlace          Key = "card_last_place"
+	RankingDeleteOnlyOwner Key = "ranking_delete_only_owner"
+	CardAllGroups          Key = "card_all_groups"
+	CardPlace              Key = "card_place" // %s = ordinal, e.g. 2º
+	CardBadge              Key = "card_badge" // %s = ranking system name
 
 	GroupOnlyWarning Key = "group_only_warning" // %s = /help
 
@@ -421,7 +421,7 @@ var Keys = []Key{
 	RankingErrorGroup, RankingErrorPrivate, RankingGroupFallback,
 	MyStatsTitle, CardPointsMonth, CardGames, CardWins, CardPointsPerGame,
 	CardAvgPosition, CardCurrentStreak, CardBestStreak, CardNotLast,
-	CardLastPlace, CardGroup, CardAllGroups, CardPlace, CardBadge,
+	CardLastPlace, RankingDeleteOnlyOwner, CardAllGroups, CardPlace, CardBadge,
 	GroupOnlyWarning,
 	DescStartPrivate, DescRankingPrivate,
 	DescNew, DescJoin, DescStart, DescLeave, DescClose, DescOpen, DescKill,

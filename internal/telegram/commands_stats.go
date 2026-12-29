@@ -27,6 +27,10 @@ import (
 type rankingSubject struct {
 	userID int64
 	name   string
+	// commandMessageID is the /ranking (or /stats) message that asked
+	// for this ranking, so the trash button can delete it too. Zero
+	// for the post-match ranking, which no command requested.
+	commandMessageID int
 }
 
 // HandleRankingRead is the read-queue entry point for /ranking and its
@@ -38,7 +42,7 @@ func (h *CommandHandler) HandleRankingRead(ctx context.Context, msg *telego.Mess
 		return
 	}
 	ctx = withReplyTo(ctx, msg.MessageID)
-	subject := &rankingSubject{userID: msg.From.ID, name: observedName(*msg.From)}
+	subject := &rankingSubject{userID: msg.From.ID, name: observedName(*msg.From), commandMessageID: msg.MessageID}
 	lang := h.languageFor(ctx, msg.From)
 	if msg.Chat.Type == "group" || msg.Chat.Type == "supergroup" {
 		h.handleRanking(ctx, msg.Chat.ID, lang, subject, msg.Chat.Title)
@@ -243,24 +247,55 @@ func (h *CommandHandler) editRankingRich(ctx context.Context, chatID int64, mess
 	}
 }
 
-// rankingModeButtons switches the private ranking between the two
-// systems: the selected mode is green, the other blue, like the language
-// picker. Only shown when the player has points in both systems.
-func rankingModeButtons(lang i18n.Lang, current groups.RankingSystem) *telego.InlineKeyboardMarkup {
-	style := func(system groups.RankingSystem) string {
-		if system == current {
-			return telego.ButtonStyleSuccess
-		}
-		return telego.ButtonStylePrimary
+// rankingTrashButton is the icon-only trash button under every ranking
+// message (Gabriel, 2026-12-29): pressing it deletes the ranking message
+// and the command that requested it. Owner and command message travel in
+// the callback data, so no server-side state is needed.
+func rankingTrashButton(subject *rankingSubject) telego.InlineKeyboardButton {
+	var ownerID int64
+	commandID := 0
+	if subject != nil {
+		ownerID = subject.userID
+		commandID = subject.commandMessageID
 	}
-	return &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{{
-		{Text: i18n.T(lang, i18n.RankingPlacement), Style: style(groups.Updated), CallbackData: "rank_updated"},
-		{Text: i18n.T(lang, i18n.RankingVictory), Style: style(groups.Legacy), CallbackData: "rank_legacy"},
-	}}}
+	return telego.InlineKeyboardButton{
+		Text:         "🗑️",
+		CallbackData: fmt.Sprintf("rankdel_%d_%d", ownerID, commandID),
+	}
+}
+
+// rankingMarkup is the keyboard under a ranking message: the trash button
+// alone in groups and after a match; in private, the Colocação/Vitória
+// switch (when both systems have points) above the trash button. The
+// command message id rides in the mode callbacks so switching modes keeps
+// the trash button able to delete the original command.
+func rankingMarkup(lang i18n.Lang, current groups.RankingSystem, showModes bool, subject *rankingSubject) *telego.InlineKeyboardMarkup {
+	var rows [][]telego.InlineKeyboardButton
+	if showModes {
+		style := func(system groups.RankingSystem) string {
+			if system == current {
+				return telego.ButtonStyleSuccess
+			}
+			return telego.ButtonStylePrimary
+		}
+		commandID := 0
+		if subject != nil {
+			commandID = subject.commandMessageID
+		}
+		rows = append(rows, []telego.InlineKeyboardButton{
+			{Text: i18n.T(lang, i18n.RankingPlacement), Style: style(groups.Updated), CallbackData: fmt.Sprintf("rank_updated_%d", commandID)},
+			{Text: i18n.T(lang, i18n.RankingVictory), Style: style(groups.Legacy), CallbackData: fmt.Sprintf("rank_legacy_%d", commandID)},
+		})
+	}
+	rows = append(rows, []telego.InlineKeyboardButton{rankingTrashButton(subject)})
+	return &telego.InlineKeyboardMarkup{InlineKeyboard: rows}
 }
 
 // handleRankingModeCallback answers the Colocação/Vitória switch in the
-// private ranking, editing the same message to the chosen system.
+// private ranking, editing the same message to the chosen system. The
+// action carries the original command message id ("updated_42") so the
+// trash button survives the edit; bare "updated" from older messages
+// still works, it just cannot delete the command.
 func (h *CallbackHandler) handleRankingModeCallback(ctx context.Context, cq *telego.CallbackQuery, action string) {
 	answer := func() {
 		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: cq.ID})
@@ -274,14 +309,84 @@ func (h *CallbackHandler) handleRankingModeCallback(ctx context.Context, cq *tel
 		answer()
 		return
 	}
+	mode, commandID := action, 0
+	if name, rawID, found := strings.Cut(action, "_"); found {
+		mode = name
+		commandID, _ = strconv.Atoi(rawID)
+	}
 	system := groups.Updated
-	if action == "legacy" {
+	if mode == "legacy" {
 		system = groups.Legacy
 	}
 	answer()
 	lang := h.languageFor(ctx, &cq.From)
-	subject := &rankingSubject{userID: cq.From.ID, name: observedName(cq.From)}
+	subject := &rankingSubject{userID: cq.From.ID, name: observedName(cq.From), commandMessageID: commandID}
 	h.cmd.editPrivateRanking(ctx, chat.ID, cq.Message.GetMessageID(), subject, lang, system)
+}
+
+// handleRankingDeleteCallback answers the trash button: it deletes the
+// ranking message and, when there is one, the command that requested it.
+// Only whoever requested the ranking (the winner, after a match) or a
+// chat admin may delete; anyone else gets a toast and nothing changes.
+// Deleting the user's command needs admin rights in groups, so that
+// failure never blocks deleting the bot's own message.
+func (h *CallbackHandler) handleRankingDeleteCallback(ctx context.Context, cq *telego.CallbackQuery, data string) {
+	answer := func(text string, alert bool) {
+		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
+			CallbackQueryID: cq.ID, Text: text, ShowAlert: alert,
+		})
+	}
+	if cq.Message == nil {
+		answer("", false)
+		return
+	}
+	ownerRaw, commandRaw, found := strings.Cut(strings.TrimPrefix(data, "rankdel_"), "_")
+	ownerID, errOwner := strconv.ParseInt(ownerRaw, 10, 64)
+	commandID, errCommand := strconv.Atoi(commandRaw)
+	if !found || errOwner != nil || errCommand != nil {
+		answer(i18n.T(langFrom(ctx), i18n.ErrInvalidRequest), true)
+		return
+	}
+	chat := cq.Message.GetChat()
+	if cq.From.ID != ownerID && !h.isChatAdmin(ctx, cq.From.ID, chat.ID) {
+		answer(i18n.T(langFrom(ctx), i18n.RankingDeleteOnlyOwner), true)
+		return
+	}
+	answer("", false)
+	rankingID := cq.Message.GetMessageID()
+	if commandID > 0 && commandID != rankingID {
+		if err := h.bot.DeleteMessage(ctx, &telego.DeleteMessageParams{
+			ChatID: telego.ChatID{ID: chat.ID}, MessageID: commandID,
+		}); err != nil {
+			h.logger.DebugContext(ctx, "could not delete ranking command message",
+				"chat_id", chat.ID, "message_id", commandID, "error", err)
+		}
+	}
+	if err := h.bot.DeleteMessage(ctx, &telego.DeleteMessageParams{
+		ChatID: telego.ChatID{ID: chat.ID}, MessageID: rankingID,
+	}); err != nil {
+		h.logger.DebugContext(ctx, "could not delete ranking message",
+			"chat_id", chat.ID, "message_id", rankingID, "error", err)
+	}
+}
+
+// isChatAdmin asks Telegram whether the user administers the chat.
+func (h *CallbackHandler) isChatAdmin(ctx context.Context, userID, chatID int64) bool {
+	if h.bot == nil {
+		return false
+	}
+	member, err := h.bot.GetChatMember(ctx, &telego.GetChatMemberParams{
+		ChatID: telego.ChatID{ID: chatID},
+		UserID: userID,
+	})
+	if err != nil || member == nil {
+		return false
+	}
+	switch member.MemberStatus() {
+	case telego.MemberStatusCreator, telego.MemberStatusAdministrator:
+		return true
+	}
+	return false
 }
 
 // richPhotoFileIDs extracts photo file_ids from a sent rich message, in
@@ -390,16 +495,17 @@ func ordinal(lang i18n.Lang, n int) string {
 	}
 }
 
-// groupStatsSubtitle is "2º lugar · Grupo: X", dropping the parts that
-// are unknown (unranked subject, missing group title after a match).
-// The medal beside it is Gabriel's medal art, not an emoji.
+// groupStatsSubtitle is "2º lugar · Amigos do Uno" — position, the dot,
+// the group name, no "Grupo:" label (Gabriel, 2026-12-29) — dropping the
+// parts that are unknown (unranked subject, missing group title after a
+// match). The medal beside it is the template art, not an emoji.
 func groupStatsSubtitle(lang i18n.Lang, rank int, groupTitle string) string {
 	var parts []string
 	if rank > 0 {
 		parts = append(parts, i18n.T(lang, i18n.CardPlace, ordinal(lang, rank)))
 	}
-	if strings.TrimSpace(groupTitle) != "" {
-		parts = append(parts, i18n.T(lang, i18n.CardGroup, groupTitle))
+	if title := strings.TrimSpace(groupTitle); title != "" {
+		parts = append(parts, title)
 	}
 	return strings.Join(parts, " · ")
 }

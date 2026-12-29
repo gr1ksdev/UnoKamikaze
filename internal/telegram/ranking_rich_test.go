@@ -81,7 +81,8 @@ func privateRankingBot(api *mockBotAPI) *Bot {
 
 func sendPrivateRanking(b *Bot) {
 	b.cmdHandler.HandleMessage(context.Background(), &telego.Message{
-		Chat: telego.Chat{ID: 777, Type: "private"},
+		MessageID: 42,
+		Chat:      telego.Chat{ID: 777, Type: "private"},
 		From: &telego.User{ID: 777, FirstName: "Freddy", LanguageCode: "pt-br"},
 		Text: "/ranking@unokamikaze",
 	})
@@ -106,10 +107,14 @@ func TestPrivateRankingSendsOneRichMessageNoDraft(t *testing.T) {
 		t.Fatalf("card media = %d, want 1", len(api.SentRichMessages[0].RichMessage.Media))
 	}
 	markup, _ := api.SentRichMessages[0].ReplyMarkup.(*telego.InlineKeyboardMarkup)
-	if markup == nil || len(markup.InlineKeyboard) != 1 || len(markup.InlineKeyboard[0]) != 2 ||
-		markup.InlineKeyboard[0][0].CallbackData != "rank_updated" ||
-		markup.InlineKeyboard[0][1].CallbackData != "rank_legacy" {
+	if markup == nil || len(markup.InlineKeyboard) != 2 || len(markup.InlineKeyboard[0]) != 2 ||
+		markup.InlineKeyboard[0][0].CallbackData != "rank_updated_42" ||
+		markup.InlineKeyboard[0][1].CallbackData != "rank_legacy_42" {
 		t.Fatalf("mode switch buttons missing: %+v", markup)
+	}
+	trash := markup.InlineKeyboard[1]
+	if len(trash) != 1 || trash[0].Text != "🗑️" || trash[0].CallbackData != "rankdel_777_42" {
+		t.Fatalf("trash button missing: %+v", trash)
 	}
 	if len(api.SentMessages) != 0 {
 		t.Fatalf("plain text must not be sent on rich success: %+v", api.SentMessages)

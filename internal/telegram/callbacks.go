@@ -94,6 +94,8 @@ func (h *CallbackHandler) HandleCallback(ctx context.Context, cq *telego.Callbac
 	switch {
 	case strings.HasPrefix(data, "menu_"):
 		h.handleMenuCallback(ctx, cq, strings.TrimPrefix(data, "menu_"))
+	case strings.HasPrefix(data, "rankdel_"):
+		h.handleRankingDeleteCallback(ctx, cq, data)
 	case strings.HasPrefix(data, "rank_"):
 		h.handleRankingModeCallback(ctx, cq, strings.TrimPrefix(data, "rank_"))
 	case strings.HasPrefix(data, "lang_"):

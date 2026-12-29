@@ -31,7 +31,7 @@ type RankingStat struct {
 // RankingCardData is everything drawn on the monthly statistics card.
 type RankingCardData struct {
 	Name     string
-	Subtitle string // e.g. "2º lugar · Grupo: Amigos do Uno"
+	Subtitle string // e.g. "2º lugar · Amigos do Uno"
 	Badge    string // e.g. "Ranking · Colocação"
 	// Victory selects the Vitória template plates; false is Colocação.
 	Victory bool

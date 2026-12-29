@@ -72,7 +72,8 @@ func TestPrivateRankingDefaultsToMostPlayedAndSwitchesByEdit(t *testing.T) {
 	if strings.Count(html, "<details>") != 1 {
 		t.Fatalf("exactly one stats block expected: %s", html)
 	}
-	buttons := api.SentRichMessages[0].ReplyMarkup.(*telego.InlineKeyboardMarkup).InlineKeyboard[0]
+	keyboard := api.SentRichMessages[0].ReplyMarkup.(*telego.InlineKeyboardMarkup).InlineKeyboard
+	buttons := keyboard[0]
 	if buttons[0].Style != telego.ButtonStylePrimary || buttons[1].Style != telego.ButtonStyleSuccess {
 		t.Fatalf("selected mode must be green, other blue: %+v", buttons)
 	}
@@ -85,7 +86,7 @@ func TestPrivateRankingDefaultsToMostPlayedAndSwitchesByEdit(t *testing.T) {
 			MessageID: 99,
 			Chat:      telego.Chat{ID: 777, Type: "private"},
 		},
-		Data: "rank_updated",
+		Data: buttons[0].CallbackData,
 	})
 	if len(api.SentRichMessages) != 1 {
 		t.Fatalf("switch must edit, not send: rich=%d", len(api.SentRichMessages))
@@ -101,6 +102,10 @@ func TestPrivateRankingDefaultsToMostPlayedAndSwitchesByEdit(t *testing.T) {
 	buttons = api.EditedMessages[0].ReplyMarkup.InlineKeyboard[0]
 	if buttons[0].Style != telego.ButtonStyleSuccess || buttons[1].Style != telego.ButtonStylePrimary {
 		t.Fatalf("button colors must follow the mode: %+v", buttons)
+	}
+	trash := api.EditedMessages[0].ReplyMarkup.InlineKeyboard[1]
+	if len(trash) != 1 || trash[0].Text != "🗑️" || trash[0].CallbackData != "rankdel_777_42" {
+		t.Fatalf("trash button must survive the mode switch: %+v", trash)
 	}
 }
 

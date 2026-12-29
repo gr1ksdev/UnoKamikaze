@@ -29,7 +29,7 @@ const (
 
 	// TemplateVersion changes whenever the drawing code or output size
 	// changes, so cached file_ids from an older build are not reused.
-	TemplateVersion = "ranking-card-v5-png-templates"
+	TemplateVersion = "ranking-card-v6-no-group-label"
 )
 
 var (

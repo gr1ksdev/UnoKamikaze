@@ -204,7 +204,7 @@ func TestGroupStatsSubtitleHasNoMedalEmoji(t *testing.T) {
 			}
 		}
 	}
-	if got := groupStatsSubtitle(i18n.PT, 2, "Amigos do Uno"); got != "2º lugar · Grupo: Amigos do Uno" {
+	if got := groupStatsSubtitle(i18n.PT, 2, "Amigos do Uno"); got != "2º lugar · Amigos do Uno" {
 		t.Fatalf("subtitle = %q", got)
 	}
 }

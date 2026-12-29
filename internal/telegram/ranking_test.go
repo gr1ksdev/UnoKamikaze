@@ -480,7 +480,7 @@ func TestRenderUserMonthlyRankings_SingleOmittedGroup(t *testing.T) {
 	}
 }
 
-func TestPrivateRankingCommand_ScopesToSenderAndNoButtons(t *testing.T) {
+func TestPrivateRankingCommand_ScopesToSenderAndTrashOnly(t *testing.T) {
 	svc, _ := game.NewService()
 	api := newMockBotAPI()
 	b := newTestBot(api, svc, nil, nil, 0, nil)
@@ -522,8 +522,11 @@ func TestPrivateRankingCommand_ScopesToSenderAndNoButtons(t *testing.T) {
 		!strings.Contains(sent, "Galera") || !strings.Contains(sent, "15,00 pts") {
 		t.Fatalf("unexpected rich content: %s", sent)
 	}
-	if api.SentRichMessages[0].ReplyMarkup != nil {
-		t.Fatalf("expected no buttons or WebApp markup, got: %+v", api.SentRichMessages[0].ReplyMarkup)
+	// One system only: no mode switch, just the trash button.
+	markup, _ := api.SentRichMessages[0].ReplyMarkup.(*telego.InlineKeyboardMarkup)
+	if markup == nil || len(markup.InlineKeyboard) != 1 || len(markup.InlineKeyboard[0]) != 1 ||
+		markup.InlineKeyboard[0][0].Text != "🗑️" {
+		t.Fatalf("expected only the trash button, got: %+v", api.SentRichMessages[0].ReplyMarkup)
 	}
 }
 

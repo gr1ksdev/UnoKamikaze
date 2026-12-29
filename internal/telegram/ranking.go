@@ -128,7 +128,7 @@ func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64, lang i
 		sendCtx, cancelSend := context.WithTimeout(ctx, 10*time.Second)
 		defer cancelSend()
 		h.logger.WarnContext(ctx, "failed to read group ranking", "chat_id", chatID, "error", err)
-		h.reply(sendCtx, chatID, i18n.T(lang, i18n.RankingErrorGroup), nil)
+		h.reply(sendCtx, chatID, i18n.T(lang, i18n.RankingErrorGroup), rankingMarkup(lang, groups.Updated, false, subject))
 		return
 	}
 	var blocks []*statsBlock
@@ -161,7 +161,7 @@ func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64, lang i
 	for _, b := range blocks {
 		richHTML += b.html()
 	}
-	h.sendRankingRich(ctx, chatID, richHTML, fallback, blocks, nil)
+	h.sendRankingRich(ctx, chatID, richHTML, fallback, blocks, rankingMarkup(lang, group.System, false, subject))
 }
 
 // RenderUserMonthlyRankings formats the user's monthly points per group for private chat.
@@ -295,7 +295,7 @@ func (h *CommandHandler) handlePrivateRanking(ctx context.Context, chatID int64,
 		return
 	}
 	system, blocks := h.privateRankingView(ctx, subject, lang, rankings, nil)
-	richHTML, fallback, ordered, markup := privateRankingMessage(lang, rankings, system, blocks)
+	richHTML, fallback, ordered, markup := privateRankingMessage(lang, rankings, system, blocks, subject)
 	h.sendRankingRich(ctx, chatID, richHTML, fallback, ordered, markup)
 }
 
@@ -307,7 +307,7 @@ func (h *CommandHandler) editPrivateRanking(ctx context.Context, chatID int64, m
 		return
 	}
 	_, blocks := h.privateRankingView(ctx, subject, lang, rankings, &system)
-	richHTML, fallback, ordered, markup := privateRankingMessage(lang, rankings, system, blocks)
+	richHTML, fallback, ordered, markup := privateRankingMessage(lang, rankings, system, blocks, subject)
 	h.editRankingRich(ctx, chatID, messageID, richHTML, fallback, ordered, markup)
 }
 
@@ -319,7 +319,7 @@ func (h *CommandHandler) readPrivateRankings(ctx context.Context, chatID int64, 
 		sendCtx, cancelSend := context.WithTimeout(ctx, 10*time.Second)
 		defer cancelSend()
 		h.logger.WarnContext(ctx, "failed to read private monthly ranking", "chat_id", chatID, "user_id", subject.userID, "error", err)
-		h.reply(sendCtx, chatID, i18n.T(lang, i18n.RankingErrorPrivate), nil)
+		h.reply(sendCtx, chatID, i18n.T(lang, i18n.RankingErrorPrivate), rankingMarkup(lang, groups.Updated, false, subject))
 		return rankings, false
 	}
 	return rankings, true
@@ -398,18 +398,16 @@ func defaultRankingSystem(sections map[groups.RankingSystem]*ranking.UserMonthly
 // privateRankingMessage assembles the rich body, plain-text fallback, card
 // blocks and mode-switch buttons for one system of the private ranking.
 func privateRankingMessage(lang i18n.Lang, rankings ranking.UserMonthlyRankings, system groups.RankingSystem,
-	blocks map[groups.RankingSystem]*statsBlock) (string, string, []*statsBlock, *telego.InlineKeyboardMarkup) {
+	blocks map[groups.RankingSystem]*statsBlock, subject *rankingSubject) (string, string, []*statsBlock, *telego.InlineKeyboardMarkup) {
 	fallback := RenderUserMonthlyRankingsLangMode(lang, rankings, system)
 	var ordered []*statsBlock
 	if b := blocks[system]; b != nil {
 		ordered = append(ordered, b)
 		fallback += "\n\n" + b.text()
 	}
-	var markup *telego.InlineKeyboardMarkup
-	if rankings.Updated != nil && len(rankings.Updated.Entries) > 0 &&
-		rankings.Legacy != nil && len(rankings.Legacy.Entries) > 0 {
-		markup = rankingModeButtons(lang, system)
-	}
+	showModes := rankings.Updated != nil && len(rankings.Updated.Entries) > 0 &&
+		rankings.Legacy != nil && len(rankings.Legacy.Entries) > 0
+	markup := rankingMarkup(lang, system, showModes, subject)
 	return rankingRichBody(lang, rankings, system, blocks), fallback, ordered, markup
 }
 
