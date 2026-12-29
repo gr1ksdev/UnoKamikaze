@@ -28,11 +28,11 @@ func (r *readStub) ListUserMonthlyRankings(_ context.Context, userID int64, at t
 	return UserMonthlyRankings{UserID: userID, MonthName: "Outubro"}, r.err
 }
 
-func (r *readStub) ReadPlayerStats(_ context.Context, chatID, userID int64, at time.Time) (PlayerStats, error) {
+func (r *readStub) ReadMonthlyPlayerStats(_ context.Context, chatID, userID int64, system groups.RankingSystem, at time.Time) (MonthlyPlayerStats, error) {
 	r.chatID = chatID
 	r.userID = userID
 	r.at = at
-	return PlayerStats{System: groups.Updated, Games: 3, Wins: 1, BestPosition: 1, AvgPosition: "2.00", Score: 1500}, r.err
+	return MonthlyPlayerStats{System: system, Games: 3, Wins: 1, Score: 1500}, r.err
 }
 
 func TestRankingServiceScopesReadAndPropagatesFailure(t *testing.T) {

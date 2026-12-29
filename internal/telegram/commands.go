@@ -48,7 +48,7 @@ type CommandHandler struct {
 	avatarFetcher  AvatarFetcher
 	statsCache     *statsCardCache
 	renderGroup    singleflight.Group
-	renderCard     func(statscard.Data) ([]byte, error)
+	renderCard     func(statscard.RankingCardData) ([]byte, error)
 	current        *currentGameTracker
 	x1Repo         x1.Repository
 	x1Tracker      *x1Tracker
@@ -112,7 +112,7 @@ func NewCommandHandler(
 		langCache:     &sync.Map{},
 		seenLangs:     newSeenLanguages(),
 		statsCache:    newStatsCardCache(statsCacheLimit),
-		renderCard:    statscard.Render,
+		renderCard:    statscard.RenderRankingCard,
 		observedCache: newObservedUserCache(0),
 	}
 }
@@ -338,10 +338,9 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 		switch id {
 		case cmdHelp:
 			h.handleHelp(ctx, msg.Chat.ID, langFrom(ctx))
-		case cmdRanking:
-			h.handlePrivateRanking(ctx, msg.Chat.ID, int64(actorID), langFrom(ctx))
-		case cmdStats:
-			h.handleStats(ctx, msg.Chat.ID, 0, actorID, "", msg.From.FirstName, langFrom(ctx))
+		case cmdRanking, cmdStats:
+			h.handlePrivateRanking(ctx, msg.Chat.ID,
+				&rankingSubject{userID: int64(actorID), name: observedName(*msg.From)}, langFrom(ctx))
 		case cmdX1Hist:
 			h.handleX1History(ctx, msg.Chat.ID, int64(actorID), observedName(*msg.From))
 		case cmdSwap:
@@ -387,10 +386,9 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 	}
 
 	switch id {
-	case cmdRanking:
-		h.handleRanking(ctx, msg.Chat.ID, langFrom(ctx))
-	case cmdStats:
-		h.handleStats(ctx, msg.Chat.ID, chatID, actorID, msg.Chat.Title, msg.From.FirstName, langFrom(ctx))
+	case cmdRanking, cmdStats:
+		h.handleRanking(ctx, msg.Chat.ID, langFrom(ctx),
+			&rankingSubject{userID: int64(actorID), name: observedName(*msg.From)}, msg.Chat.Title)
 	case cmdNew:
 		h.handleNovoObserved(ctx, actorID, chatID, msg.Chat.Title, msg.From)
 	case cmdX1New:

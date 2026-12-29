@@ -8,7 +8,7 @@ import (
 
 func TestCommandResponsesMarkTheCommand(t *testing.T) {
 	api := newMockBotAPI()
-	h := statsHandler(t, api, nil, nil)
+	h := rankingStatsBot(api, sampleMonthlyStats()).cmdHandler
 
 	h.HandleMessage(t.Context(), &telego.Message{
 		MessageID: 123,
@@ -38,7 +38,7 @@ func TestCommandResponsesMarkTheCommand(t *testing.T) {
 
 func TestPlainReplyIsNotMarked(t *testing.T) {
 	api := newMockBotAPI()
-	h := statsHandler(t, api, nil, nil)
+	h := rankingStatsBot(api, sampleMonthlyStats()).cmdHandler
 	h.reply(t.Context(), 55, "texto", nil)
 	if got := api.SentMessages[0].ReplyParameters; got != nil {
 		t.Fatalf("plain reply has ReplyParameters: %+v", got)
@@ -47,7 +47,7 @@ func TestPlainReplyIsNotMarked(t *testing.T) {
 
 func TestResetResponseMarksTheCommand(t *testing.T) {
 	api := newMockBotAPI()
-	h := statsHandler(t, api, nil, nil)
+	h := rankingStatsBot(api, sampleMonthlyStats()).cmdHandler
 	h.HandleMessage(t.Context(), &telego.Message{
 		MessageID: 789,
 		Chat:      telego.Chat{ID: -11, Type: "supergroup", Title: "Grupo"},

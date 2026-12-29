@@ -1,49 +1,28 @@
 package telegram
 
 import (
-	"context"
 	"fmt"
 	"html"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
 	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
-	"github.com/mymmrac/telego"
 )
 
-// Private ranking is streamed as a rich draft (title, then one section at a
-// time) and persisted with a final sendRichMessage. The draft is cosmetic:
-// any draft failure is logged and the final message still goes out, and if
-// the rich final is refused the plain-text rendering is sent instead, so the
-// user always gets their ranking.
+// /ranking is one normal rich message (no draft since 2026-12-29): the
+// month table first, the caller's statistics folded below it. If the rich
+// send is refused the plain-text rendering goes instead, so the user
+// always gets their ranking.
 const (
-	rankingDraftInterval = 350 * time.Millisecond
 	rankingRichSendLimit = 10 * time.Second
 	// Rich messages have their own size budget; keep the table comfortably
 	// below the plain-text limit and fold the tail into a "… e mais N" row.
 	rankingRichLimit = 3500
 )
-
-// rankingDraftSeq seeds draft ids; the Bot API requires a non-zero id and
-// animates changes that reuse the same id, so each /ranking gets a fresh one.
-var rankingDraftSeq atomic.Int64
-
-func init() { rankingDraftSeq.Store(time.Now().Unix()) }
-
-// rankingDraftSleep is swapped in tests so the flow does not really wait.
-var rankingDraftSleep = func(ctx context.Context, d time.Duration) {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-	case <-timer.C:
-	}
-}
 
 func rankingRichTitle(lang i18n.Lang, rankings ranking.UserMonthlyRankings) string {
 	var text strings.Builder
@@ -84,70 +63,29 @@ func rankingRichSection(lang i18n.Lang, sec *ranking.UserMonthlyRankingSection, 
 	return text.String()
 }
 
-// rankingRichStages returns the progressive draft bodies and the final body:
-// title alone, title plus the first section, then everything.
-func rankingRichStages(lang i18n.Lang, rankings ranking.UserMonthlyRankings) []string {
+// rankingRichBody renders the private ranking: title, one section per
+// system, each followed by its folded statistics block when present.
+func rankingRichBody(lang i18n.Lang, rankings ranking.UserMonthlyRankings, blocks map[groups.RankingSystem]*statsBlock) string {
 	title := rankingRichTitle(lang, rankings)
 	hasUpdated := rankings.Updated != nil && len(rankings.Updated.Entries) > 0
 	hasLegacy := rankings.Legacy != nil && len(rankings.Legacy.Entries) > 0
 	if !hasUpdated && !hasLegacy {
-		return []string{
-			title,
-			title + "<hr/><p>" + html.EscapeString(i18n.T(lang, i18n.RankingEmptyPrivate)) + "</p>",
-		}
+		return title + "<hr/><p>" + html.EscapeString(i18n.T(lang, i18n.RankingEmptyPrivate)) + "</p>"
 	}
-	stages := []string{title}
 	current := title + "<hr/>"
 	if hasUpdated {
 		current += rankingRichSection(lang, rankings.Updated, i18n.T(lang, i18n.RankingPlacement), rankingRichLimit)
-		stages = append(stages, current)
+		if b := blocks[groups.Updated]; b != nil {
+			current += b.html()
+		}
 	}
 	if hasLegacy {
 		current += rankingRichSection(lang, rankings.Legacy, i18n.T(lang, i18n.RankingVictory), rankingRichLimit)
-		stages = append(stages, current)
-	}
-	return stages
-}
-
-// sendPrivateRankingRich streams the draft stages and sends the final rich
-// message, falling back to the plain-text rendering when the final is refused.
-func (h *CommandHandler) sendPrivateRankingRich(ctx context.Context, chatID int64, lang i18n.Lang, rankings ranking.UserMonthlyRankings) {
-	stages := rankingRichStages(lang, rankings)
-	final := stages[len(stages)-1]
-	drafts := stages[:len(stages)-1]
-	draftID := int(rankingDraftSeq.Add(1))
-
-	for _, stage := range drafts {
-		draftCtx, cancel := context.WithTimeout(ctx, rankingRichSendLimit)
-		err := h.bot.SendRichMessageDraft(draftCtx, &telego.SendRichMessageDraftParams{
-			ChatID:      chatID,
-			DraftID:     draftID,
-			RichMessage: telego.InputRichMessage{HTML: stage},
-		})
-		cancel()
-		if err != nil {
-			h.logger.DebugContext(ctx, "ranking rich draft failed, sending final directly",
-				"chat_id", chatID, "error", err.Error())
-			break
+		if b := blocks[groups.Legacy]; b != nil {
+			current += b.html()
 		}
-		rankingDraftSleep(ctx, rankingDraftInterval)
 	}
-
-	sendCtx, cancel := context.WithTimeout(ctx, rankingRichSendLimit)
-	_, err := h.bot.SendRichMessage(sendCtx, &telego.SendRichMessageParams{
-		ChatID:          telego.ChatID{ID: chatID},
-		RichMessage:     telego.InputRichMessage{HTML: final},
-		ReplyParameters: replyParameters(ctx),
-	})
-	cancel()
-	if err == nil {
-		return
-	}
-	h.logger.WarnContext(ctx, "ranking rich message failed, falling back to text",
-		"chat_id", chatID, "error", err.Error())
-	fallbackCtx, cancelFallback := context.WithTimeout(ctx, rankingRichSendLimit)
-	defer cancelFallback()
-	h.reply(fallbackCtx, chatID, RenderUserMonthlyRankingsLang(lang, rankings), nil)
+	return current
 }
 
 // Group ranking (Opção 1, approved 2026-12-29): title plus a three-column
@@ -246,24 +184,4 @@ func renderGroupRankingRich(lang i18n.Lang, group ranking.GroupRanking) string {
 	}
 	text.WriteString("</table>")
 	return text.String()
-}
-
-// sendGroupRankingRich sends the rich group table and falls back to the
-// plain-text rendering when the rich format is refused.
-func (h *CommandHandler) sendGroupRankingRich(ctx context.Context, chatID int64, lang i18n.Lang, group ranking.GroupRanking) {
-	sendCtx, cancel := context.WithTimeout(ctx, rankingRichSendLimit)
-	_, err := h.bot.SendRichMessage(sendCtx, &telego.SendRichMessageParams{
-		ChatID:          telego.ChatID{ID: chatID},
-		RichMessage:     telego.InputRichMessage{HTML: renderGroupRankingRich(lang, group)},
-		ReplyParameters: replyParameters(ctx),
-	})
-	cancel()
-	if err == nil {
-		return
-	}
-	h.logger.WarnContext(ctx, "group ranking rich message failed, falling back to text",
-		"chat_id", chatID, "error", err.Error())
-	fallbackCtx, cancelFallback := context.WithTimeout(ctx, rankingRichSendLimit)
-	defer cancelFallback()
-	h.reply(fallbackCtx, chatID, RenderGroupRankingLang(lang, group), nil)
 }

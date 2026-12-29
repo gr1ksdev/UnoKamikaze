@@ -26,11 +26,6 @@ func decodeStartThumb() []byte {
 	return raw
 }
 
-// StatsCard is the clean background of the /stats card (1672x941 PNG).
-//
-//go:embed stickers/stats/card.png
-var StatsCard []byte
-
 // StatsFont is DejaVu Sans Bold, used for the dynamic text on the card. The
 // font carries accented Portuguese characters and the masculine ordinal.
 //

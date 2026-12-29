@@ -93,7 +93,6 @@ var commandDescKeys = map[commandID]i18n.Key{
 	cmdKick:          i18n.DescKick,
 	cmdState:         i18n.DescState,
 	cmdRanking:       i18n.DescRanking,
-	cmdStats:         i18n.DescStats,
 	cmdConfig:        i18n.DescSettings,
 	cmdImportRanking: i18n.DescImport,
 	cmdReset:         i18n.DescReset,
@@ -111,7 +110,7 @@ func commandDescription(lang i18n.Lang, id commandID) string {
 
 var groupMenuOrder = []commandID{
 	cmdNew, cmdJoin, cmdStart, cmdLeave, cmdClose, cmdOpen,
-	cmdKill, cmdSkip, cmdKick, cmdState, cmdRanking, cmdStats,
+	cmdKill, cmdSkip, cmdKick, cmdState, cmdRanking,
 	cmdConfig, cmdImportRanking, cmdReset, cmdX1New, cmdX1Hist, cmdHelp,
 }
 
@@ -151,7 +150,6 @@ func privateCommandList(lang i18n.Lang) []telego.BotCommand {
 		{Command: "start", Description: i18n.T(lang, i18n.DescStartPrivate)},
 		{Command: "help", Description: commandDescription(lang, cmdHelp)},
 		{Command: "ranking", Description: i18n.T(lang, i18n.DescRankingPrivate)},
-		{Command: "stats", Description: i18n.T(lang, i18n.DescStatsPrivate)},
 		{Command: "x1new", Description: commandDescription(lang, cmdX1New)},
 		{Command: "x1history", Description: commandDescription(lang, cmdX1Hist)},
 	}

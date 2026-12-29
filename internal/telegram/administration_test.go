@@ -157,16 +157,25 @@ func TestExpulsarRequiresATarget(t *testing.T) {
 	}
 }
 
-func TestStatsCommandReportsThePlayerHistory(t *testing.T) {
+func TestStatsAliasReportsRankingWithFoldedStats(t *testing.T) {
 	api := newMockBotAPI()
 	svc, _ := game.NewService()
 	h := NewCommandHandler(api, svc, NewRenderer(NewUserCache(100)), NewTokenStore(100, 10, time.Now, nil), "unokamikaze", nil)
 	h.rankingService = &ranking.Service{Repository: &mockPrivateRankingRepo{
-		onPlayerStats: func(_ context.Context, chatID, userID int64, _ time.Time) (ranking.PlayerStats, error) {
+		onListGroup: func(_ context.Context, chatID int64, _ time.Time) (ranking.GroupRanking, error) {
+			return ranking.GroupRanking{
+				System: groups.Updated, MonthName: "Dezembro", Total: 1,
+				Entries: []ranking.Entry{{UserID: 42, DisplayName: "Freddy", Score: 1200}},
+			}, nil
+		},
+		onMonthlyStats: func(_ context.Context, chatID, userID int64, system groups.RankingSystem, _ time.Time) (ranking.MonthlyPlayerStats, error) {
 			if chatID != -700 || userID != 42 {
 				t.Fatalf("unexpected scope: %d %d", chatID, userID)
 			}
-			return ranking.PlayerStats{System: groups.Updated, Games: 7, Wins: 2, BestPosition: 1, AvgPosition: "2.14", Score: 1200, Rank: 3, Total: 9}, nil
+			return ranking.MonthlyPlayerStats{
+				System: system, Games: 7, Wins: 2, LastPlaces: 1,
+				CurrentStreak: 3, BestStreak: 3, Score: 1200, PositionSum: 15,
+			}, nil
 		},
 	}}
 	h.HandleMessage(t.Context(), &telego.Message{
@@ -174,23 +183,17 @@ func TestStatsCommandReportsThePlayerHistory(t *testing.T) {
 		From: &telego.User{ID: 42, FirstName: "Freddy", LanguageCode: "pt-br"},
 		Text: "/stats@unokamikaze",
 	})
-	if len(api.SentPhotos) != 1 {
-		t.Fatalf("sent %d photos, want 1", len(api.SentPhotos))
+	if len(api.SentRichMessages) != 1 || len(api.SentPhotos) != 0 {
+		t.Fatalf("rich=%d photos=%d", len(api.SentRichMessages), len(api.SentPhotos))
 	}
-	photo := api.SentPhotos[0]
-	if photo.ChatID.ID != -700 {
-		t.Fatalf("photo chat = %d, want -700", photo.ChatID.ID)
-	}
-	for _, want := range []string{"Sala Stats", "Pontos: 12,00 pts", "Melhor colocação: 1º", "Colocação média: 2.14", "Posição no ranking: 3 de 9"} {
-		if !strings.Contains(photo.Caption, want) {
-			t.Fatalf("missing %q in caption %s", want, photo.Caption)
+	html := api.SentRichMessages[0].RichMessage.HTML
+	for _, want := range []string{"🏆 Ranking de dezembro", "<details>", "📊 Minhas estatísticas"} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("missing %q in %s", want, html)
 		}
 	}
-	if len(api.SentMessages) != 1 || !strings.Contains(api.SentMessages[0].Text, "⏳") {
-		t.Fatalf("unexpected loading message: %+v", api.SentMessages)
-	}
-	if len(api.DeletedMessages) != 1 || api.DeletedMessages[0].MessageID != 1 {
-		t.Fatalf("loading message not removed: %+v", api.DeletedMessages)
+	if len(api.SentMessages) != 0 {
+		t.Fatalf("no loading/fallback message expected: %+v", api.SentMessages)
 	}
 }
 

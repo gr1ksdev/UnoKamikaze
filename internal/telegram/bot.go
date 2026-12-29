@@ -627,10 +627,10 @@ func (b *Bot) processUpdate(ctx context.Context, update telego.Update) bool {
 				b.cmdHandler.HandleReset(c, update.Message, func() { b.dispatcher.ResetChat(chatID) })
 			})
 		}
-		if isCommand && command == "stats" {
+		if isCommand && (command == "ranking" || command == "stats") {
 			chatID := game.ChatID(update.Message.Chat.ID)
 			return b.dispatcher.EnqueueRead(chatID, func(c context.Context) {
-				b.cmdHandler.HandleStats(c, update.Message)
+				b.cmdHandler.HandleRankingRead(c, update.Message)
 			})
 		}
 	}

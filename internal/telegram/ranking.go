@@ -113,7 +113,14 @@ func (b *Bot) SetRankingService(service *ranking.Service) {
 	b.cmdHandler.rankingService = service
 }
 
-func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64, lang i18n.Lang) {
+// handleRanking sends the month table with the subject's statistics folded
+// below it. The subject is the caller for /ranking (and its /stats alias)
+// and the winner for the ranking shown when a match ends.
+func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64, lang i18n.Lang, subject *rankingSubject, groupTitle string) {
+	var avatarCh chan []byte
+	if subject != nil {
+		avatarCh = h.fetchAvatarAsync(ctx, subject.userID)
+	}
 	readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	group, err := h.rankingService.ListGroupRanking(readCtx, chatID)
 	cancel()
@@ -124,9 +131,33 @@ func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64, lang i
 		h.reply(sendCtx, chatID, i18n.T(lang, i18n.RankingErrorGroup), nil)
 		return
 	}
-	// Rich table (Opção 1) for /ranking and for the ranking shown when a
-	// match ends; falls back to the plain-text rendering if refused.
-	h.sendGroupRankingRich(ctx, chatID, lang, group)
+	var blocks []*statsBlock
+	fallback := RenderGroupRankingLang(lang, group)
+	if subject != nil {
+		statsCtx, cancelStats := context.WithTimeout(ctx, 10*time.Second)
+		stats, statsErr := h.rankingService.ReadMonthlyPlayerStats(statsCtx, chatID, subject.userID, group.System)
+		cancelStats()
+		if statsErr != nil {
+			h.logger.WarnContext(ctx, "failed to read monthly stats", "chat_id", chatID, "user_id", subject.userID, "error", statsErr)
+		} else {
+			rank := 0
+			for i, entry := range group.Entries {
+				if entry.UserID == subject.userID {
+					rank = i + 1
+					break
+				}
+			}
+			block := buildStatsBlock("stats", lang, subject,
+				groupStatsSubtitle(lang, rank, groupTitle), stats, awaitAvatar(avatarCh))
+			blocks = append(blocks, block)
+			fallback += "\n\n" + block.text()
+		}
+	}
+	richHTML := renderGroupRankingRich(lang, group)
+	for _, b := range blocks {
+		richHTML += b.html()
+	}
+	h.sendRankingRich(ctx, chatID, richHTML, fallback, blocks)
 }
 
 // RenderUserMonthlyRankings formats the user's monthly points per group for private chat.
@@ -237,18 +268,46 @@ func privateRankingRemainingLang(lang i18n.Lang, n int) string {
 	return "\n• " + i18n.T(lang, i18n.RankingMoreGroups, strconv.Itoa(n)) + "."
 }
 
-func (h *CommandHandler) handlePrivateRanking(ctx context.Context, chatID int64, userID int64, lang i18n.Lang) {
+// handlePrivateRanking sends the user's monthly rankings per system, each
+// section with its statistics card folded below it (aggregated across the
+// groups playing that system). One normal rich message, no draft.
+func (h *CommandHandler) handlePrivateRanking(ctx context.Context, chatID int64, subject *rankingSubject, lang i18n.Lang) {
+	avatarCh := h.fetchAvatarAsync(ctx, subject.userID)
 	readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	rankings, err := h.rankingService.ListUserMonthlyRankings(readCtx, userID)
+	rankings, err := h.rankingService.ListUserMonthlyRankings(readCtx, subject.userID)
 	cancel()
 	if err != nil {
 		sendCtx, cancelSend := context.WithTimeout(ctx, 10*time.Second)
 		defer cancelSend()
-		h.logger.WarnContext(ctx, "failed to read private monthly ranking", "chat_id", chatID, "user_id", userID, "error", err)
+		h.logger.WarnContext(ctx, "failed to read private monthly ranking", "chat_id", chatID, "user_id", subject.userID, "error", err)
 		h.reply(sendCtx, chatID, i18n.T(lang, i18n.RankingErrorPrivate), nil)
 		return
 	}
-	h.sendPrivateRankingRich(ctx, chatID, lang, rankings)
+	avatar := awaitAvatar(avatarCh)
+	blocks := map[groups.RankingSystem]*statsBlock{}
+	var ordered []*statsBlock
+	fallback := RenderUserMonthlyRankingsLang(lang, rankings)
+	for _, sec := range []*ranking.UserMonthlyRankingSection{rankings.Updated, rankings.Legacy} {
+		if sec == nil || len(sec.Entries) == 0 {
+			continue
+		}
+		statsCtx, cancelStats := context.WithTimeout(ctx, 10*time.Second)
+		stats, statsErr := h.rankingService.ReadMonthlyPlayerStats(statsCtx, 0, subject.userID, sec.System)
+		cancelStats()
+		if statsErr != nil {
+			h.logger.WarnContext(ctx, "failed to read monthly stats", "user_id", subject.userID, "error", statsErr)
+			continue
+		}
+		subtitle := i18n.T(lang, i18n.CardAllGroups)
+		if month := localizedMonthName(lang, rankings.MonthName, rankings.MonthStart); month != "" {
+			subtitle = month + " · " + subtitle
+		}
+		block := buildStatsBlock("stats"+strconv.Itoa(len(ordered)+1), lang, subject, subtitle, stats, avatar)
+		blocks[sec.System] = block
+		ordered = append(ordered, block)
+		fallback += "\n\n" + block.text()
+	}
+	h.sendRankingRich(ctx, chatID, rankingRichBody(lang, rankings, blocks), fallback, ordered)
 }
 
 func (h *CommandHandler) gameMarkup(lang i18n.Lang, view game.PublicGameView) *telego.InlineKeyboardMarkup {

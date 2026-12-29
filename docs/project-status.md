@@ -15,11 +15,12 @@ logs de diagnóstico do inline, ranking de grupo em tabela rica
 (`/ranking` e fim de partida) e porta de entrada multilíngue: `/start`
 privado rico com foto e botões (ajuda, comandos, idioma — sem comando
 de idioma; painéis ricos editam a própria mensagem), textos de entrada
-e `/ranking`/`/stats` em inglês/português/espanhol/russo pelo idioma do
+e `/ranking` (com as estatísticas do mês recolhidas abaixo da tabela;
+`/stats` virou apelido silencioso, fora dos menus) em inglês/português/espanhol/russo pelo idioma do
 usuário (inglês é o padrão; detecção pelo Telegram a cada mensagem, só
 a escolha manual pelo botão é salva, migration 0019;
 a detecção automática é o padrão escondido, sem botão) e menus de comandos por idioma.
-Mensagens do jogo seguem em português (fase seguinte).
+Mensagens do jogo também traduzidas nos 4 idiomas (fase B, 2026-12-29).
 
 ---
 
@@ -56,7 +57,7 @@ removidos, e a imagem Docker deixou de ter runtime Node.
 | Ranking Vitória/Colocação | IMPLEMENTED; N=1 PENDENTE DE HOMOLOGAÇÃO | cálculo, elegibilidade, monthly | Telegram real (N≥2) | política `completed-placements-v1`; N=1 agora pontua |
 | `/skip` | IMPLEMENTED + HOMOLOGATED | engine, serviço, comando | Telegram real | em uso |
 | `/kick` | IMPLEMENTED + HOMOLOGATED | engine, serviço, comando | Telegram real | em uso |
-| `/stats` | IMPLEMENTED + HOMOLOGATED | read, renderer, comando | Telegram real | em uso |
+| `/ranking` + estatísticas | IMPLEMENTED | tabela rica, bloco recolhível, card em código, cache file_id | pendente Telegram real | `/stats` é apelido silencioso |
 | Troca de mãos manual + bloqueio com 🚫 | IMPLEMENTED + HOMOLOGATED | engine, serviço, inline, renderer | Telegram real | vítima entrega a mão ou bloqueia; timeout troca |
 | Webhook | IMPLEMENTED + HOMOLOGATED | HTTP, secret, retry, status, dedupe | produção real | transporte de produção |
 | Polling | IMPLEMENTED + HOMOLOGATED | transporte com mocks | Telegram real | `timeout=30` |
@@ -136,9 +137,17 @@ sem linha de vez redundante; a janela não publica carta nem cor do 🚫.
 
 ### Card de estatísticas
 
-`/stats` posta `⏳ Gerando seu card...` respondendo ao comando e apaga essa
-mensagem quando o card chega. O card e o aviso respondem ao mesmo comando; o
-cache por `file_id` evita renderização e upload repetidos.
+O `/ranking` mostra a tabela do mês e, recolhidas abaixo dela, as
+estatísticas de quem chamou (no fim da partida, as do vencedor) num card
+desenhado em código no estilo mesa verde aprovado em 2026-12-29: 7 caixas
+por modo (Colocação: pontos/mês, partidas, vitórias, pontos por partida,
+posição média, sequência atual, último lugar; Vitória troca pontos por
+partida/posição média por não-último % e melhor sequência). Sequência é
+partidas seguidas sem ficar em último, nos dois modos. Tudo sai do
+histórico gravado (posição, participantes, pontos por partida); imports
+legados não têm posição por partida e ficam fora do card mensal. O cache
+por `file_id` evita renderização e upload repetidos; `/stats` responde o
+mesmo que `/ranking`, sem aparecer nos menus.
 
 ### Mensagens
 

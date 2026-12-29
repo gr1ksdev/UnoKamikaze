@@ -27,8 +27,8 @@ func (f rankingReadFunc) ListUserMonthlyRankings(ctx context.Context, userID int
 	return ranking.UserMonthlyRankings{UserID: userID}, nil
 }
 
-func (f rankingReadFunc) ReadPlayerStats(ctx context.Context, chatID, userID int64, at time.Time) (ranking.PlayerStats, error) {
-	return ranking.PlayerStats{System: groups.Updated, Games: 2, Wins: 1, BestPosition: 1, AvgPosition: "1.50", Score: 1000}, nil
+func (f rankingReadFunc) ReadMonthlyPlayerStats(ctx context.Context, chatID, userID int64, system groups.RankingSystem, at time.Time) (ranking.MonthlyPlayerStats, error) {
+	return ranking.MonthlyPlayerStats{System: system, Games: 2, Wins: 1, Score: 1000, PositionSum: 3}, nil
 }
 
 func TestRenderGroupRankingUniqueSequentialRanks(t *testing.T) {
@@ -528,9 +528,9 @@ func TestPrivateRankingCommand_ScopesToSenderAndNoButtons(t *testing.T) {
 }
 
 type mockPrivateRankingRepo struct {
-	onListGroup   func(context.Context, int64, time.Time) (ranking.GroupRanking, error)
-	onListUser    func(context.Context, int64, time.Time) (ranking.UserMonthlyRankings, error)
-	onPlayerStats func(context.Context, int64, int64, time.Time) (ranking.PlayerStats, error)
+	onListGroup    func(context.Context, int64, time.Time) (ranking.GroupRanking, error)
+	onListUser     func(context.Context, int64, time.Time) (ranking.UserMonthlyRankings, error)
+	onMonthlyStats func(context.Context, int64, int64, groups.RankingSystem, time.Time) (ranking.MonthlyPlayerStats, error)
 }
 
 func (m *mockPrivateRankingRepo) ListGroupRanking(ctx context.Context, id int64, at time.Time) (ranking.GroupRanking, error) {
@@ -547,9 +547,9 @@ func (m *mockPrivateRankingRepo) ListUserMonthlyRankings(ctx context.Context, us
 	return ranking.UserMonthlyRankings{UserID: userID}, nil
 }
 
-func (m *mockPrivateRankingRepo) ReadPlayerStats(ctx context.Context, chatID, userID int64, at time.Time) (ranking.PlayerStats, error) {
-	if m.onPlayerStats != nil {
-		return m.onPlayerStats(ctx, chatID, userID, at)
+func (m *mockPrivateRankingRepo) ReadMonthlyPlayerStats(ctx context.Context, chatID, userID int64, system groups.RankingSystem, at time.Time) (ranking.MonthlyPlayerStats, error) {
+	if m.onMonthlyStats != nil {
+		return m.onMonthlyStats(ctx, chatID, userID, system, at)
 	}
-	return ranking.PlayerStats{}, nil
+	return ranking.MonthlyPlayerStats{System: system}, nil
 }

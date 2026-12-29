@@ -345,7 +345,7 @@ func renderHowTo(lang i18n.Lang, botUsername string) string {
 
 var groupCommandOrder = []commandID{
 	cmdNew, cmdJoin, cmdStart, cmdClose, cmdOpen, cmdState, cmdRanking,
-	cmdStats, cmdLeave, cmdSkip, cmdKick, cmdKill, cmdReset, cmdConfig,
+	cmdLeave, cmdSkip, cmdKick, cmdKill, cmdReset, cmdConfig,
 	cmdImportRanking, cmdX1New, cmdX1Hist, cmdHelp,
 }
 
@@ -364,7 +364,7 @@ func renderCommandsRich(lang i18n.Lang, botUsername string) string {
 	sb.WriteString("</ul>")
 	fmt.Fprintf(&sb, "<h3>%s</h3><ul>", html.EscapeString(i18n.T(lang, i18n.CommandsPrivateTitle)))
 	fmt.Fprintf(&sb, "<li>/start — %s</li>", html.EscapeString(i18n.T(lang, i18n.DescStartPrivate)))
-	for _, id := range []commandID{cmdRanking, cmdStats, cmdX1Hist, cmdHelp} {
+	for _, id := range []commandID{cmdRanking, cmdX1Hist, cmdHelp} {
 		fmt.Fprintf(&sb, "<li>%s — %s</li>",
 			commandName(id), html.EscapeString(commandDescription(lang, id)))
 	}
@@ -423,7 +423,7 @@ func renderHelpRich(lang i18n.Lang, botUsername string) string {
 	commands.WriteString("</ul>")
 	fmt.Fprintf(&commands, "<h3>%s</h3><ul>", html.EscapeString(i18n.T(lang, i18n.CommandsPrivateTitle)))
 	fmt.Fprintf(&commands, "<li>/start — %s</li>", html.EscapeString(i18n.T(lang, i18n.DescStartPrivate)))
-	for _, id := range []commandID{cmdRanking, cmdStats, cmdX1Hist, cmdHelp} {
+	for _, id := range []commandID{cmdRanking, cmdX1Hist, cmdHelp} {
 		fmt.Fprintf(&commands, "<li>%s — %s</li>",
 			commandName(id), html.EscapeString(commandDescription(lang, id)))
 	}

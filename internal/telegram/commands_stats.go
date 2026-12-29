@@ -3,251 +3,292 @@ package telegram
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"html"
+	"strconv"
+	"strings"
+
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
+	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
 	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
+	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 	"github.com/gr1ksdev/UnoKamikaze/internal/statscard"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/mymmrac/telego"
-	"time"
 )
 
-const (
-	// Network work in /stats gets its own budget so an expired chat-task
-	// deadline can never turn a failed photo into a failed fallback as well.
-	statsSendTimeout     = 10 * time.Second
-	statsFallbackTimeout = 5 * time.Second
+// /stats is a silent alias of /ranking since 2026-12-29: one command shows
+// the month table first and the caller's statistics folded below it, in a
+// collapsible block with the card drawn in code. The alias stays out of
+// every menu; typing it lands on the same message.
 
-	// Stages faster than this are not worth a log line.
-	statsSlowThreshold = 200 * time.Millisecond
-)
-
-// logSlow emits a warning only when a /stats stage exceeded the threshold.
-func shortID(s string) string {
-	if len(s) > 8 {
-		return s[:8]
-	}
-	return s
+// rankingSubject is whose statistics fold under the table: the caller in
+// /ranking (and /stats), the winner in the post-match ranking.
+type rankingSubject struct {
+	userID int64
+	name   string
 }
 
-func (h *CommandHandler) logSlow(ctx context.Context, stage string, started time.Time, attrs ...any) {
-	elapsed := time.Since(started)
-	if elapsed < statsSlowThreshold {
-		return
-	}
-	fields := append([]any{"stage", stage, "duration_ms", elapsed.Milliseconds()}, attrs...)
-	h.logger.WarnContext(ctx, "slow stats stage", fields...)
-}
-
-// statsContext drops the parent deadline (which may already be close to
-// expiring) while keeping its values, and gives the operation a fresh budget.
-func statsContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), timeout)
-}
-
-func (h *CommandHandler) replyStats(ctx context.Context, chatID int64, text string) {
-	sendCtx, cancel := statsContext(ctx, statsFallbackTimeout)
-	defer cancel()
-	h.reply(sendCtx, chatID, text, nil)
-}
-
-// HandleStats is the read-only entry point used by the dedicated read queue.
-// It intentionally skips the side effects of HandleMessage (observing group
-// titles, player names and the current game) so it never touches game state.
-func (h *CommandHandler) HandleStats(ctx context.Context, msg *telego.Message) {
+// HandleRankingRead is the read-queue entry point for /ranking and its
+// /stats alias, so drawing/uploading the card never blocks gameplay in the
+// chat lane. It skips HandleMessage side effects (observing titles, names
+// and the current game): ranking reads never touch game state.
+func (h *CommandHandler) HandleRankingRead(ctx context.Context, msg *telego.Message) {
 	if msg == nil || msg.From == nil || msg.From.IsBot || msg.SenderChat != nil || msg.IsTopicMessage {
 		return
 	}
 	ctx = withReplyTo(ctx, msg.MessageID)
-	actorID := uno.PlayerID(msg.From.ID)
+	subject := &rankingSubject{userID: msg.From.ID, name: observedName(*msg.From)}
+	lang := h.languageFor(ctx, msg.From)
 	if msg.Chat.Type == "group" || msg.Chat.Type == "supergroup" {
-		chatID := game.ChatID(msg.Chat.ID)
-		h.handleStats(ctx, msg.Chat.ID, chatID, actorID, msg.Chat.Title, msg.From.FirstName, h.languageFor(ctx, msg.From))
+		h.handleRanking(ctx, msg.Chat.ID, lang, subject, msg.Chat.Title)
 		return
 	}
-	h.handleStats(ctx, msg.Chat.ID, 0, actorID, "", msg.From.FirstName, h.languageFor(ctx, msg.From))
+	h.handlePrivateRanking(ctx, msg.Chat.ID, subject, lang)
 }
 
-// handleStats sends the player's stats card as a photo. targetChatID is where
-// the message goes; statsChatID is the aggregation scope (zero in private).
-func (h *CommandHandler) handleStats(ctx context.Context, targetChatID int64, statsChatID game.ChatID, actorID uno.PlayerID, scope, displayName string, lang i18n.Lang) {
-	if h.rankingService == nil {
-		h.replyStats(ctx, targetChatID, i18n.T(lang, i18n.StatsUnavailable))
-		return
+// fetchAvatarAsync starts the profile-photo download so its latency overlaps
+// the database reads. The channel is buffered: an early return never leaks
+// the goroutine. A nil channel means no fetcher is configured.
+func (h *CommandHandler) fetchAvatarAsync(ctx context.Context, userID int64) chan []byte {
+	if h.avatarFetcher == nil {
+		return nil
 	}
+	ch := make(chan []byte, 1)
+	go func() {
+		fetchCtx, cancel := context.WithTimeout(ctx, avatarDownloadTimeout)
+		defer cancel()
+		data, err := h.avatarFetcher.Fetch(fetchCtx, userID)
+		if err != nil {
+			h.logger.DebugContext(ctx, "failed to fetch profile photo", "user_id", userID, "error", err)
+			ch <- nil
+			return
+		}
+		ch <- data
+	}()
+	return ch
+}
 
-	// Both the loading notice and the card quote the /stats command.
-	reply := replyParameters(ctx)
+func awaitAvatar(ch chan []byte) []byte {
+	if ch == nil {
+		return nil
+	}
+	return <-ch
+}
 
-	// The first card can take a few seconds (avatar download + upload). Post
-	// immediate feedback and remove it once the real photo or fallback lands.
-	loadingCtx, cancelLoading := statsContext(ctx, statsFallbackTimeout)
-	loading, err := h.bot.SendMessage(loadingCtx, &telego.SendMessageParams{
-		ChatID:          telego.ChatID{ID: targetChatID},
-		Text:            i18n.T(lang, i18n.StatsLoading),
-		ReplyParameters: reply,
+// statsBlock is the collapsible "my statistics" section: rich HTML plus the
+// card media (cached file_id when known, fresh upload otherwise).
+type statsBlock struct {
+	id    string
+	lang  i18n.Lang
+	stats ranking.MonthlyPlayerStats
+	data  statscard.RankingCardData
+	token string
+}
+
+func (b *statsBlock) html() string {
+	return fmt.Sprintf("<details><summary><b>%s</b></summary><img src=\"tg://photo?id=%s\"/></details>",
+		html.EscapeString(i18n.T(b.lang, i18n.MyStatsTitle)), b.id)
+}
+
+// text is the plain-text form for the fallback when rich is refused.
+func (b *statsBlock) text() string {
+	var sb strings.Builder
+	sb.WriteString("<b>" + html.EscapeString(i18n.T(b.lang, i18n.MyStatsTitle)) + "</b>")
+	for _, item := range b.data.Stats {
+		fmt.Fprintf(&sb, "\n%s %s: <b>%s</b>", item.Icon,
+			html.EscapeString(item.Label), html.EscapeString(item.Value))
+	}
+	return sb.String()
+}
+
+// media builds the rich-message media entry, reusing the cached file_id
+// unless forceRender is set (stale-cache retry).
+func (h *CommandHandler) statsMedia(ctx context.Context, b *statsBlock, forceRender bool) (telego.InputRichMessageMedia, bool, error) {
+	photo := &telego.InputMediaPhoto{Type: "photo"}
+	if !forceRender && h.statsCache != nil {
+		if fileID, ok := h.statsCache.Get(b.token); ok {
+			photo.Media = telego.InputFile{FileID: fileID}
+			return telego.InputRichMessageMedia{ID: b.id, Media: photo}, true, nil
+		}
+	}
+	rendered, err, _ := h.renderGroup.Do(b.token, func() (any, error) {
+		return h.renderCard(b.data)
 	})
-	cancelLoading()
-	if err == nil && loading != nil && loading.MessageID != 0 {
-		defer func() {
-			deleteCtx, cancelDelete := statsContext(ctx, statsFallbackTimeout)
-			defer cancelDelete()
-			_ = h.bot.DeleteMessage(deleteCtx, &telego.DeleteMessageParams{
-				ChatID:    telego.ChatID{ID: targetChatID},
-				MessageID: loading.MessageID,
-			})
-		}()
+	card, _ := rendered.([]byte)
+	if err != nil || len(card) == 0 {
+		return telego.InputRichMessageMedia{}, false, fmt.Errorf("render stats card: %w", err)
+	}
+	photo.Media = telego.InputFile{File: namedBytes{Reader: bytes.NewReader(card), name: "stats.jpg"}}
+	return telego.InputRichMessageMedia{ID: b.id, Media: photo}, false, nil
+}
+
+// sendRankingRich sends one rich ranking message with its stats blocks.
+// A stale cached file_id retries once with fresh uploads; a refused rich
+// message falls back to plain text once, never duplicated. Successful
+// uploads refresh the file_id cache for the next /ranking.
+func (h *CommandHandler) sendRankingRich(ctx context.Context, chatID int64, richHTML, fallback string, blocks []*statsBlock) {
+	send := func(forceRender bool) (*telego.Message, bool, error) {
+		media := make([]telego.InputRichMessageMedia, 0, len(blocks))
+		usedCache := false
+		for _, b := range blocks {
+			entry, cacheHit, err := h.statsMedia(ctx, b, forceRender)
+			if err != nil {
+				h.logger.WarnContext(ctx, "stats card render failed, sending ranking without it",
+					"chat_id", chatID, "error", err)
+				continue
+			}
+			usedCache = usedCache || cacheHit
+			media = append(media, entry)
+		}
+		sendCtx, cancel := context.WithTimeout(ctx, rankingRichSendLimit)
+		defer cancel()
+		message, err := h.bot.SendRichMessage(sendCtx, &telego.SendRichMessageParams{
+			ChatID:          telego.ChatID{ID: chatID},
+			RichMessage:     telego.InputRichMessage{HTML: richHTML, Media: media},
+			ReplyParameters: replyParameters(ctx),
+		})
+		return message, usedCache, err
 	}
 
-	totalStart := time.Now()
-	defer h.logSlow(ctx, "total", totalStart, "chat_id", targetChatID, "user_id", actorID)
-
-	readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	// Start the avatar work before the database reads so the network latency
-	// overlaps. The buffered channel keeps the goroutine from leaking even if
-	// a database error makes us return early.
-	type avatarResult struct {
-		data []byte
-		err  error
+	message, usedCache, err := send(false)
+	if err != nil && usedCache {
+		for _, b := range blocks {
+			if h.statsCache != nil {
+				h.statsCache.Delete(b.token)
+			}
+		}
+		message, _, err = send(true)
 	}
-	var avatarCh chan avatarResult
-	if h.avatarFetcher != nil {
-		avatarCh = make(chan avatarResult, 1)
-		fetchCtx, cancelFetch := context.WithTimeout(ctx, avatarDownloadTimeout)
-		go func() {
-			defer cancelFetch()
-			fetchStart := time.Now()
-			data, err := h.avatarFetcher.Fetch(fetchCtx, int64(actorID))
-			h.logSlow(fetchCtx, "avatar_fetch", fetchStart, "user_id", actorID)
-			avatarCh <- avatarResult{data: data, err: err}
-		}()
-	}
-
-	statsStart := time.Now()
-	stats, err := h.rankingService.ReadPlayerStats(readCtx, int64(statsChatID), int64(actorID))
-	h.logSlow(ctx, "db.stats", statsStart, "chat_id", statsChatID, "user_id", actorID)
-	if err != nil {
-		h.logger.WarnContext(ctx, "failed to read player stats", "chat_id", statsChatID, "user_id", actorID, "error", err)
-		h.replyStats(ctx, targetChatID, i18n.T(lang, i18n.StatsError))
-		return
-	}
-	if scope != "" {
-		rankStart := time.Now()
-		group, rankErr := h.rankingService.ListGroupRanking(readCtx, int64(statsChatID))
-		h.logSlow(ctx, "db.ranking", rankStart, "chat_id", statsChatID, "user_id", actorID)
-		if rankErr == nil {
-			for i, entry := range group.Entries {
-				if entry.UserID == int64(actorID) {
-					stats.Rank = i + 1
-					stats.Total = int(group.Total)
-					break
+	if err == nil {
+		if h.statsCache != nil {
+			ids := richPhotoFileIDs(message)
+			for i, b := range blocks {
+				if i < len(ids) {
+					h.statsCache.Put(b.token, ids[i])
 				}
 			}
 		}
-	}
-
-	if displayName == "" {
-		displayName = h.renderer.userCache.GetRawName(actorID)
-	}
-	var avatar []byte
-	if avatarCh != nil {
-		waitStart := time.Now()
-		result := <-avatarCh
-		h.logSlow(ctx, "avatar_wait", waitStart, "user_id", actorID)
-		if result.err != nil {
-			h.logger.WarnContext(ctx, "failed to fetch profile photo", "user_id", actorID, "error", result.err)
-		} else {
-			avatar = result.data
-		}
-	}
-
-	data := statscard.Data{
-		Name:       displayName,
-		Games:      stats.Games,
-		Wins:       stats.Wins,
-		HasHistory: stats.HasHistory(),
-		Avatar:     avatar,
-	}
-	token := statscard.Token(data)
-	caption := h.renderer.RenderStatsCaption(lang, stats, scope)
-
-	// A hit reuses the file_id Telegram returned on the first upload: no
-	// rendering, no re-upload. The caption is always rebuilt from fresh data.
-	cacheHit := false
-	if h.statsCache != nil {
-		if fileID, ok := h.statsCache.Get(token); ok {
-			cacheHit = true
-			h.logger.InfoContext(ctx, "stats cache hit", "token", shortID(token), "chat_id", targetChatID)
-			params := &telego.SendPhotoParams{
-				ChatID:          telego.ChatID{ID: targetChatID},
-				Photo:           telego.InputFile{FileID: fileID},
-				Caption:         caption,
-				ParseMode:       "HTML",
-				ReplyParameters: reply,
-			}
-			sendCtx, cancelSend := statsContext(ctx, statsSendTimeout)
-			sendStart := time.Now()
-			_, err := h.bot.SendPhoto(sendCtx, params)
-			h.logSlow(ctx, "send_photo", sendStart, "chat_id", targetChatID, "cache_hit", true)
-			cancelSend()
-			if err == nil {
-				return
-			} else {
-				h.logger.DebugContext(ctx, "cached stats photo failed; re-rendering", "error", err)
-				h.statsCache.Delete(token)
-			}
-		}
-	}
-	if !cacheHit {
-		h.logger.InfoContext(ctx, "stats cache miss", "token", shortID(token), "chat_id", targetChatID)
-	}
-
-	renderStart := time.Now()
-	// Concurrent /stats for the same token share one render.
-	rendered, err, _ := h.renderGroup.Do(token, func() (any, error) {
-		return h.renderCard(data)
-	})
-	h.logSlow(ctx, "render", renderStart, "user_id", actorID)
-	card, _ := rendered.([]byte)
-	if err != nil {
-		h.logger.WarnContext(ctx, "failed to render stats card", "chat_id", targetChatID, "error", err)
-		h.replyStats(ctx, targetChatID, h.renderer.RenderPlayerStats(lang, stats, scope))
 		return
 	}
-	params := &telego.SendPhotoParams{
-		ChatID:          telego.ChatID{ID: targetChatID},
-		Photo:           telego.InputFile{File: namedBytes{Reader: bytes.NewReader(card), name: "stats.jpg"}},
-		Caption:         caption,
-		ParseMode:       "HTML",
-		ReplyParameters: reply,
+	h.logger.WarnContext(ctx, "ranking rich message failed, falling back to text",
+		"chat_id", chatID, "error", err.Error())
+	fallbackCtx, cancel := context.WithTimeout(ctx, rankingRichSendLimit)
+	defer cancel()
+	h.reply(fallbackCtx, chatID, fallback, nil)
+}
+
+// richPhotoFileIDs extracts photo file_ids from a sent rich message, in
+// block order, so the next /ranking can reuse them.
+func richPhotoFileIDs(message *telego.Message) []string {
+	if message == nil || message.RichMessage == nil {
+		return nil
 	}
-	sendCtx, cancelSend := statsContext(ctx, statsSendTimeout)
-	sendStart := time.Now()
-	message, err := h.bot.SendPhoto(sendCtx, params)
-	h.logSlow(ctx, "send_photo", sendStart, "chat_id", targetChatID, "cache_hit", false)
-	cancelSend()
-	if err != nil {
-		h.logger.WarnContext(ctx, "failed to send stats photo", "chat_id", targetChatID, "error", err)
-		h.replyStats(ctx, targetChatID, h.renderer.RenderPlayerStats(lang, stats, scope))
-		return
-	}
-	if h.statsCache != nil {
-		if fileID := largestPhotoID(message); fileID != "" {
-			h.logger.InfoContext(ctx, "stats cache stored", "token", shortID(token), "file_id", shortID(fileID))
-			h.statsCache.Put(token, fileID)
-		} else {
-			h.logger.WarnContext(ctx, "sendPhoto response had no file_id; next /stats will re-render", "token", shortID(token))
+	var ids []string
+	for _, block := range message.RichMessage.Blocks {
+		if photo, ok := block.(*telego.RichBlockPhoto); ok && len(photo.Photo) > 0 {
+			ids = append(ids, photo.Photo[len(photo.Photo)-1].FileID)
 		}
+	}
+	return ids
+}
+
+// buildStatsBlock assembles the card data for one subject and system.
+func buildStatsBlock(id string, lang i18n.Lang, subject *rankingSubject, subtitle string,
+	stats ranking.MonthlyPlayerStats, avatar []byte) *statsBlock {
+	modeKey := i18n.RankingPlacementName
+	if stats.System == groups.Legacy {
+		modeKey = i18n.RankingVictoryName
+	}
+	data := statscard.RankingCardData{
+		Name:     subject.name,
+		Subtitle: subtitle,
+		Badge:    i18n.T(lang, i18n.CardBadge, i18n.T(lang, modeKey)),
+		Avatar:   avatar,
+		Stats:    rankingStatItems(lang, stats),
+	}
+	return &statsBlock{
+		id: id, lang: lang, stats: stats, data: data,
+		token: statscard.RankingCardToken(data),
 	}
 }
 
-// largestPhotoID returns the highest-resolution photo of a sendPhoto reply.
-func largestPhotoID(message *telego.Message) string {
-	if message == nil || len(message.Photo) == 0 {
-		return ""
+// rankingStatItems formats the seven card boxes for the system: Colocação
+// rewards consistency (points per game, average position), Vitória only
+// cares about escaping last place (not-last %, best streak).
+func rankingStatItems(lang i18n.Lang, stats ranking.MonthlyPlayerStats) [7]statscard.RankingStat {
+	sep := ","
+	if lang == i18n.EN {
+		sep = "."
 	}
-	return message.Photo[len(message.Photo)-1].FileID
+	oneDecimal := func(v float64) string {
+		text := strconv.FormatFloat(v, 'f', 1, 64)
+		return strings.Replace(text, ".", sep, 1)
+	}
+	games := float64(stats.Games)
+	pointsPerGame, avgPosition, notLast := 0.0, 0.0, 0.0
+	if stats.Games > 0 {
+		pointsPerGame = float64(stats.Score) / 100 / games
+		avgPosition = float64(stats.PositionSum) / games
+		notLast = float64(stats.Games-stats.LastPlaces) * 100 / games
+	}
+	items := [7]statscard.RankingStat{
+		{Icon: "⭐", Value: rankingPoints(lang, stats.System, stats.Score), Label: i18n.T(lang, i18n.CardPointsMonth)},
+		{Icon: "🎮", Value: strconv.FormatInt(stats.Games, 10), Label: i18n.T(lang, i18n.CardGames)},
+		{Icon: "🏆", Value: strconv.FormatInt(stats.Wins, 10), Label: i18n.T(lang, i18n.CardWins)},
+		{},
+		{},
+		{Icon: "🔥", Value: strconv.FormatInt(stats.CurrentStreak, 10), Label: i18n.T(lang, i18n.CardCurrentStreak)},
+		{Icon: "🎖️", Value: strconv.FormatInt(stats.LastPlaces, 10) + "x", Label: i18n.T(lang, i18n.CardLastPlace)},
+	}
+	if stats.System == groups.Legacy {
+		items[3] = statscard.RankingStat{Icon: "%", Value: strconv.FormatFloat(notLast, 'f', 0, 64) + "%", Label: i18n.T(lang, i18n.CardNotLast)}
+		items[4] = statscard.RankingStat{Icon: "🔥", Value: strconv.FormatInt(stats.BestStreak, 10), Label: i18n.T(lang, i18n.CardBestStreak)}
+	} else {
+		items[3] = statscard.RankingStat{Icon: "📈", Value: oneDecimal(pointsPerGame), Label: i18n.T(lang, i18n.CardPointsPerGame)}
+		items[4] = statscard.RankingStat{Icon: "👥", Value: oneDecimal(avgPosition), Label: i18n.T(lang, i18n.CardAvgPosition)}
+	}
+	return items
+}
+
+// ordinal renders a ranking position in the user's language: 2º, 2nd, 2-е.
+func ordinal(lang i18n.Lang, n int) string {
+	switch lang {
+	case i18n.EN:
+		suffix := "th"
+		if n%100 < 11 || n%100 > 13 {
+			switch n % 10 {
+			case 1:
+				suffix = "st"
+			case 2:
+				suffix = "nd"
+			case 3:
+				suffix = "rd"
+			}
+		}
+		return strconv.Itoa(n) + suffix
+	case i18n.RU:
+		return strconv.Itoa(n) + "-е"
+	default:
+		return strconv.Itoa(n) + "º"
+	}
+}
+
+// groupStatsSubtitle is "🥈 2º lugar · Grupo: X", dropping the parts that
+// are unknown (unranked subject, missing group title after a match).
+func groupStatsSubtitle(lang i18n.Lang, rank int, groupTitle string) string {
+	var parts []string
+	if rank > 0 {
+		place := i18n.T(lang, i18n.CardPlace, ordinal(lang, rank))
+		if medal := rankingPositionLabel(rank); rank <= 3 {
+			place = medal + " " + place
+		}
+		parts = append(parts, place)
+	}
+	if strings.TrimSpace(groupTitle) != "" {
+		parts = append(parts, i18n.T(lang, i18n.CardGroup, groupTitle))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // isChatAdmin asks Telegram whether the user administers the chat.

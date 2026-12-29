@@ -105,7 +105,7 @@ func TestBot_RunAndShutdown(t *testing.T) {
 	}
 	wantByScope := map[string][]string{
 		telego.ScopeTypeDefault:         groupCommandNames(),
-		telego.ScopeTypeAllPrivateChats: {"start", "help", "ranking", "stats", "x1new", "x1history"},
+		telego.ScopeTypeAllPrivateChats: {"start", "help", "ranking", "x1new", "x1history"},
 		telego.ScopeTypeAllGroupChats:   groupCommandNames(),
 	}
 

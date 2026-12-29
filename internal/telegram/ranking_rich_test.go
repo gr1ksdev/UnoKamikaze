@@ -14,11 +14,6 @@ import (
 	"github.com/mymmrac/telego"
 )
 
-func init() {
-	// Draft pacing is cosmetic; tests must not really wait between stages.
-	rankingDraftSleep = func(context.Context, time.Duration) {}
-}
-
 func samplePrivateRankings() ranking.UserMonthlyRankings {
 	return ranking.UserMonthlyRankings{
 		UserID:    777,
@@ -36,26 +31,18 @@ func samplePrivateRankings() ranking.UserMonthlyRankings {
 	}
 }
 
-func TestRankingRichStages(t *testing.T) {
-	stages := rankingRichStages(i18n.PT, samplePrivateRankings())
-	if len(stages) != 3 {
-		t.Fatalf("stages = %d, want 3: %q", len(stages), stages)
-	}
-	if !strings.Contains(stages[0], "<h2>🏆 Seus rankings</h2>") || !strings.Contains(stages[0], "Dezembro") {
-		t.Fatalf("title stage: %s", stages[0])
-	}
-	if strings.Contains(stages[0], "Colocação") {
-		t.Fatalf("title stage must not contain sections: %s", stages[0])
-	}
-	if !strings.Contains(stages[1], "⚡ Colocação") || !strings.Contains(stages[1], "᯽UNO᯽") ||
-		!strings.Contains(stages[1], "10,00 pts") || strings.Contains(stages[1], "Vitória") {
-		t.Fatalf("first section stage: %s", stages[1])
-	}
-	final := stages[2]
-	for _, want := range []string{"🕹️ Vitória", "Uno teste", "34 pts", "<b>Total</b>", "<table"} {
-		if !strings.Contains(final, want) {
-			t.Fatalf("final missing %q: %s", want, final)
+func TestRankingRichBody(t *testing.T) {
+	body := rankingRichBody(i18n.PT, samplePrivateRankings(), nil)
+	for _, want := range []string{
+		"<h2>🏆 Seus rankings</h2>", "Dezembro", "⚡ Colocação", "᯽UNO᯽",
+		"10,00 pts", "🕹️ Vitória", "Uno teste", "34 pts", "<b>Total</b>", "<table",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body missing %q: %s", want, body)
 		}
+	}
+	if strings.Contains(body, "<details>") {
+		t.Fatalf("no stats block expected without blocks: %s", body)
 	}
 }
 
@@ -63,7 +50,7 @@ func TestRankingRichEscapesGroupName(t *testing.T) {
 	rankings := samplePrivateRankings()
 	rankings.Updated.Entries[0].GroupName = `<b>hack</b>|x
 y`
-	final := rankingRichStages(i18n.PT, rankings)[2]
+	final := rankingRichBody(i18n.PT, rankings, nil)
 	if strings.Contains(final, "<b>hack</b>") {
 		t.Fatalf("group name not escaped: %s", final)
 	}
@@ -91,40 +78,26 @@ func sendPrivateRanking(b *Bot) {
 	})
 }
 
-func TestPrivateRankingDraftThenFinal(t *testing.T) {
+func TestPrivateRankingSendsOneRichMessageNoDraft(t *testing.T) {
 	api := newMockBotAPI()
 	sendPrivateRanking(privateRankingBot(api))
 
-	if got := strings.Join(api.RichCallOrder, ","); got != "draft,draft,final" {
-		t.Fatalf("call order = %s, want draft,draft,final", got)
+	if len(api.SentRichDrafts) != 0 {
+		t.Fatalf("draft must be gone: %+v", api.SentRichDrafts)
 	}
-	if len(api.SentRichDrafts) != 2 || len(api.SentRichMessages) != 1 {
-		t.Fatalf("drafts=%d finals=%d", len(api.SentRichDrafts), len(api.SentRichMessages))
+	if len(api.SentRichMessages) != 1 {
+		t.Fatalf("finals=%d, want 1", len(api.SentRichMessages))
 	}
-	draftID := api.SentRichDrafts[0].DraftID
-	if draftID == 0 {
-		t.Fatal("draft_id must be non-zero")
+	html := api.SentRichMessages[0].RichMessage.HTML
+	// Both systems fold the caller's statistics below their section.
+	if strings.Count(html, "<details>") != 2 || !strings.Contains(html, "📊 Minhas estatísticas") {
+		t.Fatalf("stats blocks missing: %s", html)
 	}
-	for _, d := range api.SentRichDrafts {
-		if d.DraftID != draftID || d.ChatID != 777 {
-			t.Fatalf("draft params: %+v", d)
-		}
+	if len(api.SentRichMessages[0].RichMessage.Media) != 2 {
+		t.Fatalf("card media = %d, want 2", len(api.SentRichMessages[0].RichMessage.Media))
 	}
 	if len(api.SentMessages) != 0 {
 		t.Fatalf("plain text must not be sent on rich success: %+v", api.SentMessages)
-	}
-}
-
-func TestPrivateRankingDraftFailureStillSendsFinal(t *testing.T) {
-	api := newMockBotAPI()
-	api.SendRichDraftErr = errors.New("draft rejected")
-	sendPrivateRanking(privateRankingBot(api))
-
-	if len(api.SentRichMessages) != 1 {
-		t.Fatalf("final rich must go out despite draft failure: %+v", api.SentRichMessages)
-	}
-	if len(api.SentMessages) != 0 {
-		t.Fatalf("no text fallback expected: %+v", api.SentMessages)
 	}
 }
 
@@ -243,7 +216,7 @@ func TestGroupRankingRichFailureFallsBackToText(t *testing.T) {
 	api := newMockBotAPI()
 	api.SendRichMessageErr = errors.New("rich rejected")
 	b := groupRankingBot(api)
-	b.cmdHandler.handleRanking(context.Background(), -100, i18n.PT)
+	b.cmdHandler.handleRanking(context.Background(), -100, i18n.PT, &rankingSubject{userID: 2, name: "Senzu"}, "Amigos")
 	if len(api.SentMessages) != 1 {
 		t.Fatalf("expected one text fallback: %+v", api.SentMessages)
 	}
@@ -273,12 +246,17 @@ func TestPostGameRankingIsSameRichTable(t *testing.T) {
 		t.Fatalf("expected rich ranking after match: %+v", api.SentRichMessages)
 	}
 	html := api.SentRichMessages[0].RichMessage.HTML
-	if html != renderGroupRankingRich(i18n.PT, sampleGroupRanking()) {
+	table := renderGroupRankingRich(i18n.PT, sampleGroupRanking())
+	if !strings.HasPrefix(html, table) {
 		t.Fatalf("post-game ranking differs from /ranking table: %s", html)
+	}
+	// The winner's statistics fold below the table.
+	if !strings.Contains(html, "<details>") || !strings.Contains(html, "📊 Minhas estatísticas") {
+		t.Fatalf("winner stats block missing: %s", html)
 	}
 }
 
-// /ranking and /stats follow the user's language in all four
+// /ranking (and its /stats alias) follow the user's language in all four
 // languages, month name included (Gabriel's beta report, 2026-12-29).
 func TestRankingAndStatsFollowUserLanguage(t *testing.T) {
 	for _, tc := range []struct {
@@ -290,25 +268,26 @@ func TestRankingAndStatsFollowUserLanguage(t *testing.T) {
 		statsTitle string
 		statsGames string
 	}{
-		{i18n.PT, "Ranking de dezembro", "Jogador", "Seus rankings", "Dezembro", "Suas estatísticas globais", "Partidas pontuadas: 3"},
-		{i18n.EN, "December ranking", "Player", "Your rankings", "December", "Your global statistics", "Scored games: 3"},
-		{i18n.ES, "Ranking de diciembre", "Jugador", "Tus rankings", "Diciembre", "Tus estadísticas globales", "Partidas puntuadas: 3"},
-		{i18n.RU, "Рейтинг за декабрь", "Игрок", "Ваши рейтинги", "декабрь", "Ваша общая статистика", "Игр с очками: 3"},
+		{i18n.PT, "Ranking de dezembro", "Jogador", "Seus rankings", "Dezembro", "Minhas estatísticas", "Partidas"},
+		{i18n.EN, "December ranking", "Player", "Your rankings", "December", "My statistics", "Games"},
+		{i18n.ES, "Ranking de diciembre", "Jugador", "Tus rankings", "Diciembre", "Mis estadísticas", "Partidas"},
+		{i18n.RU, "Рейтинг за декабрь", "Игрок", "Ваши рейтинги", "декабрь", "Моя статистика", "Игры"},
 	} {
 		group := renderGroupRankingRich(tc.lang, sampleGroupRanking())
 		if !strings.Contains(group, tc.groupTitle) || !strings.Contains(group, tc.playerCol) {
 			t.Errorf("%s group ranking missing %q/%q: %s", tc.lang, tc.groupTitle, tc.playerCol, group)
 		}
-		private := rankingRichStages(tc.lang, samplePrivateRankings())
-		final := private[len(private)-1]
+		final := rankingRichBody(tc.lang, samplePrivateRankings(), nil)
 		if !strings.Contains(final, tc.yourTitle) || !strings.Contains(final, tc.month) {
 			t.Errorf("%s private ranking missing %q/%q: %s", tc.lang, tc.yourTitle, tc.month, final)
 		}
-		renderer := NewRenderer(NewUserCache(10))
-		stats := renderer.RenderPlayerStats(tc.lang,
-			ranking.PlayerStats{System: groups.Updated, Games: 3, Wins: 1, Score: 700}, "")
-		if !strings.Contains(stats, tc.statsTitle) || !strings.Contains(stats, tc.statsGames) {
-			t.Errorf("%s stats missing %q/%q: %s", tc.lang, tc.statsTitle, tc.statsGames, stats)
+		block := buildStatsBlock("stats", tc.lang, &rankingSubject{userID: 1, name: "Ana"}, "",
+			ranking.MonthlyPlayerStats{System: groups.Updated, Games: 3, Wins: 1, Score: 700, PositionSum: 6}, nil)
+		if !strings.Contains(block.html(), tc.statsTitle) {
+			t.Errorf("%s stats block missing %q: %s", tc.lang, tc.statsTitle, block.html())
+		}
+		if block.data.Stats[1].Label != tc.statsGames || block.data.Stats[1].Value != "3" {
+			t.Errorf("%s card games box = %+v, want label %q value 3", tc.lang, block.data.Stats[1], tc.statsGames)
 		}
 		empty := renderGroupRankingRich(tc.lang, ranking.GroupRanking{MonthName: "Dezembro"})
 		if strings.Contains(empty, "Ainda não há") && tc.lang != i18n.PT {

@@ -20,8 +20,7 @@ No grupo, mencione o bot: `/newgame@SeuBot`. No privado, não precisa.
 | `/skip` | Pula o turno de quem está demorando |
 | `/kick` | Expulsa um jogador (responda à mensagem dele) |
 | `/state` | Mostra como está a partida |
-| `/ranking` | Ranking mensal do grupo; no privado, os seus |
-| `/stats` | Suas estatísticas em um card |
+| `/ranking` | Ranking mensal do grupo com suas estatísticas do mês recolhidas abaixo da tabela; no privado, os seus rankings por modo |
 | `/settings` | Configura o ranking e a carta 🔀 do grupo |
 | `/importranking` | Importa um ranking antigo para o grupo |
 | `/reset` | Limpa partida travada ou inacabada |

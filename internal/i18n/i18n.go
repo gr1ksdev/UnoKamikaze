@@ -149,27 +149,25 @@ const (
 	RankingErrorPrivate  Key = "ranking_error_private"
 	RankingGroupFallback Key = "ranking_group_fallback" // %d = chat id
 
-	StatsLoading      Key = "stats_loading"
-	StatsUnavailable  Key = "stats_unavailable"
-	StatsError        Key = "stats_error"
-	StatsGlobalTitle  Key = "stats_global_title"
-	StatsInGroup      Key = "stats_in_group" // %s = group title
-	StatsEmptyHere    Key = "stats_empty_here"
-	StatsEmptyGlobal  Key = "stats_empty_global"
-	StatsGames        Key = "stats_games"
-	StatsWins         Key = "stats_wins"
-	StatsPoints       Key = "stats_points"
-	StatsBest         Key = "stats_best" // %d = position
-	StatsAvg          Key = "stats_avg"  // %s = average
-	StatsRankPos      Key = "stats_rank_pos"
-	StatsGlobalFooter Key = "stats_global_footer"
-	StatsGlobalNoRank Key = "stats_global_no_rank"
+	MyStatsTitle      Key = "my_stats_title"
+	CardPointsMonth   Key = "card_points_month"
+	CardGames         Key = "card_games"
+	CardWins          Key = "card_wins"
+	CardPointsPerGame Key = "card_points_per_game"
+	CardAvgPosition   Key = "card_avg_position"
+	CardCurrentStreak Key = "card_current_streak"
+	CardBestStreak    Key = "card_best_streak"
+	CardNotLast       Key = "card_not_last"
+	CardLastPlace     Key = "card_last_place"
+	CardGroup         Key = "card_group" // %s = group title
+	CardAllGroups     Key = "card_all_groups"
+	CardPlace         Key = "card_place" // %s = ordinal, e.g. 2º
+	CardBadge         Key = "card_badge" // %s = ranking system name
 
 	GroupOnlyWarning Key = "group_only_warning" // %s = /help
 
 	DescStartPrivate   Key = "desc_start_private"
 	DescRankingPrivate Key = "desc_ranking_private"
-	DescStatsPrivate   Key = "desc_stats_private"
 	DescNew            Key = "desc_newgame"
 	DescJoin           Key = "desc_join"
 	DescStart          Key = "desc_start"
@@ -181,7 +179,6 @@ const (
 	DescKick           Key = "desc_kick"
 	DescState          Key = "desc_state"
 	DescRanking        Key = "desc_ranking"
-	DescStats          Key = "desc_stats"
 	DescSettings       Key = "desc_settings"
 	DescImport         Key = "desc_importranking"
 	DescReset          Key = "desc_reset"
@@ -422,13 +419,13 @@ var Keys = []Key{
 	RankingEmptyMonth, RankingEmptyPrivate,
 	RankingMorePlayers, RankingMorePlayer, RankingMoreGroups, RankingMoreGroup,
 	RankingErrorGroup, RankingErrorPrivate, RankingGroupFallback,
-	StatsLoading, StatsUnavailable, StatsError, StatsGlobalTitle, StatsInGroup,
-	StatsEmptyHere, StatsEmptyGlobal, StatsGames, StatsWins, StatsPoints,
-	StatsBest, StatsAvg, StatsRankPos, StatsGlobalFooter, StatsGlobalNoRank,
+	MyStatsTitle, CardPointsMonth, CardGames, CardWins, CardPointsPerGame,
+	CardAvgPosition, CardCurrentStreak, CardBestStreak, CardNotLast,
+	CardLastPlace, CardGroup, CardAllGroups, CardPlace, CardBadge,
 	GroupOnlyWarning,
-	DescStartPrivate, DescRankingPrivate, DescStatsPrivate,
+	DescStartPrivate, DescRankingPrivate,
 	DescNew, DescJoin, DescStart, DescLeave, DescClose, DescOpen, DescKill,
-	DescSkip, DescKick, DescState, DescRanking, DescStats, DescSettings,
+	DescSkip, DescKick, DescState, DescRanking, DescSettings,
 	DescImport, DescReset, DescHelp, DescX1New, DescX1Hist,
 	BtnStartGame, BtnYourCards, BtnConfigure, BtnSwapInherit, BtnSwapOn, BtnSwapOff,
 	BtnGlobalSwapOn, BtnGlobalSwapOff, StateOn, StateOff, RankingVictoryName, RankingPlacementName,

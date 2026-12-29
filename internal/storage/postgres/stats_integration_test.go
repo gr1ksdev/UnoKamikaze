@@ -7,111 +7,58 @@ import (
 	"time"
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
-	"github.com/gr1ksdev/UnoKamikaze/internal/rankingimport"
 )
 
-func TestReadPlayerStatsCountsAppliedRankingImports(t *testing.T) {
-	s := prepareRanking(t, groups.Legacy)
+// The monthly card reads only real scored games of the current month:
+// positions feed wins, last places, streaks and average position.
+func TestReadMonthlyPlayerStats(t *testing.T) {
+	s := prepareRanking(t, groups.Updated)
 	ctx := t.Context()
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
-	for _, u := range []groups.KnownUser{
-		{ChatID: 42, UserID: 101, DisplayName: "Volin", LastSeenAt: now},
-		{ChatID: 42, UserID: 102, DisplayName: "rafa", LastSeenAt: now},
-		{ChatID: 42, UserID: 104, DisplayName: "zero", LastSeenAt: now},
-	} {
-		if err := s.ObserveGroupUser(ctx, u); err != nil {
+	record := func(id string, finished time.Time, order ...int64) {
+		t.Helper()
+		game := eligibleResult(t, groups.Updated, len(order), 0, "completed")
+		game.GameID = id
+		game.StartedAt = finished.Add(-time.Minute)
+		game.FinishedAt = finished
+		for i, userID := range order {
+			game.Players[i].UserID = userID
+		}
+		if _, err := s.RecordCompletedGame(ctx, game); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// Volin (101): 1st of 4, last of 2, 2nd of 3 — streak 1, best 1.
+	record("m1", now.Add(-3*time.Hour), 101, 102, 103, 104)
+	record("m2", now.Add(-2*time.Hour), 102, 101)
+	record("m3", now.Add(-time.Hour), 102, 101, 103)
+	// Last month must not count.
+	record("old", now.AddDate(0, -1, 0), 101, 102)
 
-	imp, err := rankingimport.Parse(42, 101, "Volin - 10\nrafa - 1\nzero - 0", now)
+	stats, err := s.ReadMonthlyPlayerStats(ctx, 42, 101, groups.Updated, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	staged, err := s.StageImport(ctx, imp)
-	if err != nil {
-		t.Fatal(err)
+	if stats.Games != 3 || stats.Wins != 1 || stats.LastPlaces != 1 ||
+		stats.CurrentStreak != 1 || stats.BestStreak != 1 || stats.PositionSum != 5 {
+		t.Fatalf("unexpected monthly stats: %+v", stats)
 	}
-	res, err := s.ApplyImport(ctx, rankingimport.ApplyRequest{ChatID: 42, ImportID: staged.ID, Now: now})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.NewlyApplied) != 3 {
-		t.Fatalf("expected all import entries applied, got %+v", res)
-	}
-
-	volin, err := s.ReadPlayerStats(ctx, 42, 101, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if volin.System != groups.Legacy || volin.Games != 10 || volin.Wins != 10 || volin.Score != 1000 {
-		t.Fatalf("unexpected imported-only stats: %+v", volin)
-	}
-	if volin.BestPosition != 0 || volin.AvgPosition != "" {
-		t.Fatalf("imported-only stats invented placements: %+v", volin)
+	if stats.Score != 1000+0+500 {
+		t.Fatalf("unexpected monthly score: %+v", stats)
 	}
 
-	rafa, err := s.ReadPlayerStats(ctx, 42, 102, now)
-	if err != nil {
-		t.Fatal(err)
+	// Zero chat aggregates across groups of the system; other system is empty.
+	global, err := s.ReadMonthlyPlayerStats(ctx, 0, 101, groups.Updated, now)
+	if err != nil || global != stats {
+		t.Fatalf("global monthly stats: %+v err=%v", global, err)
 	}
-	if rafa.System != groups.Legacy || rafa.Games != 1 || rafa.Wins != 1 || rafa.Score != 100 {
-		t.Fatalf("unexpected imported-only stats: %+v", rafa)
+	legacy, err := s.ReadMonthlyPlayerStats(ctx, 42, 101, groups.Legacy, now)
+	if err != nil || legacy.Games != 0 {
+		t.Fatalf("legacy monthly stats: %+v err=%v", legacy, err)
 	}
-
-	zero, err := s.ReadPlayerStats(ctx, 42, 104, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if zero.System != groups.Legacy || zero.Games != 1 || zero.Wins != 0 || zero.Score != 0 {
-		t.Fatalf("unexpected zero-win imported stats: %+v", zero)
-	}
-	if !zero.HasHistory() {
-		t.Fatalf("zero-win import must still count as a scored game: %+v", zero)
-	}
-
-	unknown, err := s.ReadPlayerStats(ctx, 42, 103, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if unknown.HasHistory() {
-		t.Fatalf("unknown player gained history: %+v", unknown)
-	}
-
-	// A real Legacy match must add to the imported history without replacing it.
-	game := eligibleResult(t, groups.Legacy, 2, 0, "completed")
-	game.GameID = "after-import"
-	game.FinishedAt = now.Add(time.Second)
-	game.Players[0].UserID = 101
-	game.Players[0].DisplayName = "Volin"
-	game.Players[1].UserID = 102
-	game.Players[1].DisplayName = "rafa"
-	if _, err := s.RecordCompletedGame(ctx, game); err != nil {
-		t.Fatal(err)
-	}
-
-	volin, err = s.ReadPlayerStats(ctx, 42, 101, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if volin.Games != 11 || volin.Wins != 11 || volin.Score != 1100 || volin.BestPosition != 1 || volin.AvgPosition != "1.00" {
-		t.Fatalf("unexpected imported+real stats: %+v", volin)
-	}
-
-	rafa, err = s.ReadPlayerStats(ctx, 42, 102, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rafa.Games != 2 || rafa.Wins != 1 || rafa.Score != 100 || rafa.BestPosition != 2 || rafa.AvgPosition != "2.00" {
-		t.Fatalf("unexpected imported+real stats: %+v", rafa)
-	}
-
-	global, err := s.ReadPlayerStats(ctx, 0, 101, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if global.Games != 11 || global.Wins != 11 || global.Score != 1100 {
-		t.Fatalf("unexpected global stats: %+v", global)
+	unknown, err := s.ReadMonthlyPlayerStats(ctx, 42, 999, groups.Updated, now)
+	if err != nil || unknown.Games != 0 {
+		t.Fatalf("unknown player stats: %+v err=%v", unknown, err)
 	}
 }
