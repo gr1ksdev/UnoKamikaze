@@ -43,13 +43,13 @@ func TestEligibilityTransaction(t *testing.T) {
 			reason       string
 			expected     []int64
 		}{
-			{"normal_two", 2, 0, "completed", []int64{1000, 0}},
-			{"normal_three", 3, 0, "completed", []int64{1000, 500, 0}},
-			{"normal_eight", 8, 0, "completed", []int64{1000, 857, 714, 571, 429, 286, 143, 0}},
-			{"one_abandoned", 7, 1, "completed", []int64{1000, 833, 667, 500, 333, 167, 0}},
-			{"two_abandoned", 6, 2, "completed", []int64{1000, 800, 600, 400, 200, 0}},
-			{"departure", 2, 1, "departure", []int64{1000, 0}},
-			{"single_survivor", 1, 1, "departure", []int64{1000}},
+			{"normal_two", 2, 0, "completed", []int64{500, 0}},
+			{"normal_three", 3, 0, "completed", []int64{500, 250, 0}},
+			{"normal_eight", 8, 0, "completed", []int64{500, 429, 357, 286, 214, 143, 71, 0}},
+			{"one_abandoned", 7, 1, "completed", []int64{500, 417, 333, 250, 167, 83, 0}},
+			{"two_abandoned", 6, 2, "completed", []int64{500, 400, 300, 200, 100, 0}},
+			{"departure", 2, 1, "departure", []int64{500, 0}},
+			{"single_survivor", 1, 1, "departure", []int64{500}},
 			{"no_eligible_players", 0, 2, "departure", nil},
 		} {
 			t.Run(string(system)+"/"+tt.name, func(t *testing.T) {
@@ -83,7 +83,7 @@ func TestEligibilityTransaction(t *testing.T) {
 				if err = s.pool.QueryRow(ctx, `SELECT scoring_status,participant_count,policy_version,scored_at FROM completed_games WHERE game_id=$1`, r.GameID).Scan(&status, &count, &policy, &scoredAt); err != nil {
 					t.Fatal(err)
 				}
-				if status != r.ScoringStatus() || count != tt.n+tt.abandoned || policy == nil || *policy != ranking.PlacementPolicyV1 || (scoredAt != nil) != (tt.n >= 1) {
+				if status != r.ScoringStatus() || count != tt.n+tt.abandoned || policy == nil || *policy != ranking.PlacementPolicyV2 || (scoredAt != nil) != (tt.n >= 1) {
 					t.Fatal("audit header inconsistent", status, count, policy, scoredAt)
 				}
 				for _, p := range r.Players {

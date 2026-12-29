@@ -12,7 +12,7 @@ import (
 
 func sampleResult(id string, system groups.RankingSystem) ranking.Result {
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	r := ranking.Result{GameID: id, ChatID: 42, GameMode: ranking.GameModeClassic, RankingSystem: system, ConfigRevision: 1, StartedAt: now.Add(-time.Minute), FinishedAt: now, FinalRevision: 20, FinishReason: "completed", PolicyVersion: ranking.PlacementPolicyV1}
+	r := ranking.Result{GameID: id, ChatID: 42, GameMode: ranking.GameModeClassic, RankingSystem: system, ConfigRevision: 1, StartedAt: now.Add(-time.Minute), FinishedAt: now, FinalRevision: 20, FinishReason: "completed", PolicyVersion: ranking.PlacementPolicyV2}
 	for i := 1; i <= 3; i++ {
 		score, _ := ranking.Score(system, 3, i)
 		status := "went_out"
@@ -66,7 +66,7 @@ func TestCompletedGameIdempotencyAndAccumulation(t *testing.T) {
 			}
 			want := int64(200)
 			if system == groups.Updated {
-				want = 2000
+				want = 1000
 			}
 			if score != want || count != 2 {
 				t.Fatalf("duplicate scoring %d %d", score, count)

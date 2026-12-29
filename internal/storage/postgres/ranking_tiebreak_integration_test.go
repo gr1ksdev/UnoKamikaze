@@ -104,7 +104,7 @@ func TestUpdatedRankingChangesAfterPersonalGames(t *testing.T) {
 		last = r
 	}
 	got, err := s.ListGroupRanking(ctx, 42, tieBreakFixtureTime())
-	if err != nil || !reflect.DeepEqual(rankingIDs(t, s, nil), []int64{2, 1, 3}) || got.Entries[0].Score != 3000 || got.Entries[1].Score != 3000 || got.Entries[2].Score != 0 {
+	if err != nil || !reflect.DeepEqual(rankingIDs(t, s, nil), []int64{2, 1, 3}) || got.Entries[0].Score != 1500 || got.Entries[1].Score != 1500 || got.Entries[2].Score != 0 {
 		t.Fatal(got, err)
 	}
 	if commit, err := s.RecordCompletedGame(ctx, last); err != nil || !commit.AlreadyPersisted {
@@ -114,7 +114,7 @@ func TestUpdatedRankingChangesAfterPersonalGames(t *testing.T) {
 		t.Fatal("duplicate changed ranking", after, err)
 	}
 	// Different personal games: Mezi wins first, then Freddy. Both now have
-	// 4000 and last placement 1, so Freddy's newer completion moves him above.
+	// 2000 and last placement 1, so Freddy's newer completion moves him above.
 	for i, id := range []int64{2, 1} {
 		r := eligibleResult(t, groups.Updated, 2, 0, "completed")
 		r.GameID = fmt.Sprintf("personal-%d", id)

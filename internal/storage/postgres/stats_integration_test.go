@@ -44,7 +44,7 @@ func TestReadMonthlyPlayerStats(t *testing.T) {
 		stats.CurrentStreak != 1 || stats.BestStreak != 1 || stats.PositionSum != 5 {
 		t.Fatalf("unexpected monthly stats: %+v", stats)
 	}
-	if stats.Score != 1000+0+500 {
+	if stats.Score != 500+0+250 {
 		t.Fatalf("unexpected monthly score: %+v", stats)
 	}
 

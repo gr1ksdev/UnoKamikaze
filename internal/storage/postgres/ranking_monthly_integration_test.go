@@ -69,12 +69,12 @@ func TestMonthlyAccumulationAndSeparation(t *testing.T) {
 	if sepRank.MonthName != "Setembro" || sepRank.Total != 3 {
 		t.Fatalf("unexpected september rank: %+v", sepRank)
 	}
-	// Player 2 and Player 1 both have 1500 pts; Player 2 completed Game 2 more recently, so Player 2 is 1st
-	if sepRank.Entries[0].UserID != 2 || sepRank.Entries[0].Score != 1500 {
-		t.Fatalf("expected Player 2 1st with 1500, got %+v", sepRank.Entries[0])
+	// Player 2 and Player 1 both have 750 pts; Player 2 completed Game 2 more recently, so Player 2 is 1st
+	if sepRank.Entries[0].UserID != 2 || sepRank.Entries[0].Score != 750 {
+		t.Fatalf("expected Player 2 1st with 750, got %+v", sepRank.Entries[0])
 	}
-	if sepRank.Entries[1].UserID != 1 || sepRank.Entries[1].Score != 1500 {
-		t.Fatalf("expected Player 1 2nd with 1500, got %+v", sepRank.Entries[1])
+	if sepRank.Entries[1].UserID != 1 || sepRank.Entries[1].Score != 750 {
+		t.Fatalf("expected Player 1 2nd with 750, got %+v", sepRank.Entries[1])
 	}
 	if sepRank.Entries[2].UserID != 3 || sepRank.Entries[2].Score != 0 {
 		t.Fatalf("expected Player 3 3rd with 0, got %+v", sepRank.Entries[2])
@@ -88,11 +88,11 @@ func TestMonthlyAccumulationAndSeparation(t *testing.T) {
 	if octRank.MonthName != "Outubro" || octRank.Total != 3 {
 		t.Fatalf("unexpected october rank: %+v", octRank)
 	}
-	if octRank.Entries[0].UserID != 3 || octRank.Entries[0].Score != 1000 {
-		t.Fatalf("expected Player 3 1st with 1000, got %+v", octRank.Entries[0])
+	if octRank.Entries[0].UserID != 3 || octRank.Entries[0].Score != 500 {
+		t.Fatalf("expected Player 3 1st with 500, got %+v", octRank.Entries[0])
 	}
-	if octRank.Entries[1].UserID != 1 || octRank.Entries[1].Score != 500 {
-		t.Fatalf("expected Player 1 2nd with 500, got %+v", octRank.Entries[1])
+	if octRank.Entries[1].UserID != 1 || octRank.Entries[1].Score != 250 {
+		t.Fatalf("expected Player 1 2nd with 250, got %+v", octRank.Entries[1])
 	}
 	if octRank.Entries[2].UserID != 2 || octRank.Entries[2].Score != 0 {
 		t.Fatalf("expected Player 2 3rd with 0, got %+v", octRank.Entries[2])
@@ -229,7 +229,7 @@ func TestMonthlyIdempotencyAndZeroScore(t *testing.T) {
 	r.GameID = "idempotent-game"
 	r.StartedAt = ts.Add(-time.Hour)
 	r.FinishedAt = ts
-	r.Players[0].UserID = 1 // 1st: 1000 pts
+	r.Players[0].UserID = 1 // 1st: 500 pts
 	r.Players[1].UserID = 2 // 2nd: 0 pts, eligible
 	r.Players[2].UserID = 3 // left: ineligible
 
@@ -248,9 +248,9 @@ func TestMonthlyIdempotencyAndZeroScore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Player 1 has 1000 pts (not 2000), Player 2 has 0 pts, Player 3 (abandoner) is absent
+	// Player 1 has 500 pts (not 1000), Player 2 has 0 pts, Player 3 (abandoner) is absent
 	want := []ranking.Entry{
-		{UserID: 1, DisplayName: "1", Score: 1000, CompletedGames: 1, Wins: 1},
+		{UserID: 1, DisplayName: "1", Score: 500, CompletedGames: 1, Wins: 1},
 		{UserID: 2, DisplayName: "2", Score: 0, CompletedGames: 1, Wins: 0},
 	}
 	if rank.Total != 2 || !reflect.DeepEqual(rank.Entries, want) {
@@ -325,10 +325,10 @@ VALUES(42, 1, 'updated', 1000, 1, 1, 'Player 1', $1),
 	if rank.Total != 3 || rank.MonthName != "Setembro" {
 		t.Fatalf("unexpected rank after migration 0006: %+v", rank)
 	}
-	if rank.Entries[0].UserID != 1 || rank.Entries[0].Score != 1000 || rank.Entries[0].Wins != 1 {
+	if rank.Entries[0].UserID != 1 || rank.Entries[0].Score != 500 || rank.Entries[0].Wins != 1 {
 		t.Fatalf("unexpected entry 0: %+v", rank.Entries[0])
 	}
-	if rank.Entries[1].UserID != 2 || rank.Entries[1].Score != 500 {
+	if rank.Entries[1].UserID != 2 || rank.Entries[1].Score != 250 {
 		t.Fatalf("unexpected entry 1: %+v", rank.Entries[1])
 	}
 	if rank.Entries[2].UserID != 3 || rank.Entries[2].Score != 0 {
@@ -445,15 +445,15 @@ VALUES(101, 'updated', 'UNO da Galera'),
 	if r1.Updated == nil || len(r1.Updated.Entries) != 2 {
 		t.Fatalf("expected 2 updated entries, got: %+v", r1.Updated)
 	}
-	// Verify Updated ordering and content (Group 101 has 1000 from g1 + 1000 from g4 = 2000)
-	if r1.Updated.Entries[0].ChatID != 101 || r1.Updated.Entries[0].GroupName != "UNO da Galera" || r1.Updated.Entries[0].ScoreUnits != 2000 {
+	// Verify Updated ordering and content (Group 101 has 500 from g1 + 500 from g4 = 1000)
+	if r1.Updated.Entries[0].ChatID != 101 || r1.Updated.Entries[0].GroupName != "UNO da Galera" || r1.Updated.Entries[0].ScoreUnits != 1000 {
 		t.Fatalf("unexpected updated entry 0: %+v", r1.Updated.Entries[0])
 	}
-	if r1.Updated.Entries[1].ChatID != 102 || r1.Updated.Entries[1].GroupName != "Grupo 102" || r1.Updated.Entries[1].ScoreUnits != 500 {
+	if r1.Updated.Entries[1].ChatID != 102 || r1.Updated.Entries[1].GroupName != "Grupo 102" || r1.Updated.Entries[1].ScoreUnits != 250 {
 		t.Fatalf("unexpected updated entry 1 (fallback title): %+v", r1.Updated.Entries[1])
 	}
-	if r1.Updated.TotalScore != 2500 {
-		t.Fatalf("expected updated total 2500, got %d", r1.Updated.TotalScore)
+	if r1.Updated.TotalScore != 1250 {
+		t.Fatalf("expected updated total 1250, got %d", r1.Updated.TotalScore)
 	}
 
 	// Verify Legacy content

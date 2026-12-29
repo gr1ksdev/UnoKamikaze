@@ -18,7 +18,7 @@ func sampleDuelResult(id string, winner, loser int64) ranking.Result {
 		GameID: id, ChatID: 42, RoomType: ranking.RoomDuel, Origin: "x1",
 		GameMode: ranking.GameModeHouse, RankingSystem: groups.Updated,
 		ConfigRevision: 1, StartedAt: now.Add(-time.Minute), FinishedAt: now,
-		FinalRevision: 12, FinishReason: "completed", PolicyVersion: ranking.PlacementPolicyV1,
+		FinalRevision: 12, FinishReason: "completed", PolicyVersion: ranking.PlacementPolicyV2,
 		Players: []ranking.Player{
 			{UserID: winner, DisplayName: "Ana", Position: 1, FinalStatus: "went_out", WentOut: true, Score: first},
 			{UserID: loser, DisplayName: "Bia", Position: 2, FinalStatus: "playing", WentOut: false, Score: second},

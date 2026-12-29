@@ -62,9 +62,9 @@ func TestListGroupRankingAccumulationIsolationAndHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []ranking.Entry{
-		{UserID: 2, DisplayName: "Mezi", Score: 1500, CompletedGames: 2, Wins: 1},
-		{UserID: 1, DisplayName: "Freddy", Score: 1500, CompletedGames: 2, Wins: 1},
-		{UserID: 99, DisplayName: "Ana histórica 🦊", Score: 1000, CompletedGames: 1, Wins: 1},
+		{UserID: 2, DisplayName: "Mezi", Score: 750, CompletedGames: 2, Wins: 1},
+		{UserID: 1, DisplayName: "Freddy", Score: 750, CompletedGames: 2, Wins: 1},
+		{UserID: 99, DisplayName: "Ana histórica 🦊", Score: 500, CompletedGames: 1, Wins: 1},
 		{UserID: 100, DisplayName: "2", Score: 0, CompletedGames: 1, Wins: 0},
 		{UserID: 3, DisplayName: "João <&>", Score: 0, CompletedGames: 2, Wins: 0},
 	}
@@ -139,7 +139,7 @@ func TestListGroupRankingAfterCommitFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err = s.ListGroupRanking(ctx, 42, time.Time{})
-	if err != nil || got.Total != 3 || got.Entries[0].Score != 1000 {
+	if err != nil || got.Total != 3 || got.Entries[0].Score != 500 {
 		t.Fatal(got, err)
 	}
 }
