@@ -22,8 +22,10 @@ import (
 // collapsible block with the card drawn in code. The alias stays out of
 // every menu; typing it lands on the same message.
 
-// rankingSubject is whose statistics fold under the table: the caller in
-// /ranking (and /stats), the winner in the post-match ranking.
+// rankingSubject owns a ranking message: the caller in /ranking (and
+// /stats), whose statistics card folds under the table, and the winner
+// in the post-match ranking, which carries no card. Either way the
+// subject is who may press the trash button.
 type rankingSubject struct {
 	userID int64
 	name   string
@@ -45,7 +47,7 @@ func (h *CommandHandler) HandleRankingRead(ctx context.Context, msg *telego.Mess
 	subject := &rankingSubject{userID: msg.From.ID, name: observedName(*msg.From), commandMessageID: msg.MessageID}
 	lang := h.languageFor(ctx, msg.From)
 	if msg.Chat.Type == "group" || msg.Chat.Type == "supergroup" {
-		h.handleRanking(ctx, msg.Chat.ID, lang, subject, msg.Chat.Title)
+		h.handleRanking(ctx, msg.Chat.ID, lang, subject, msg.Chat.Title, true)
 		return
 	}
 	h.handlePrivateRanking(ctx, msg.Chat.ID, subject, lang)
@@ -249,8 +251,9 @@ func (h *CommandHandler) editRankingRich(ctx context.Context, chatID int64, mess
 
 // rankingTrashButton is the icon-only trash button under every ranking
 // message (Gabriel, 2026-12-29): pressing it deletes the ranking message
-// and the command that requested it. Owner and command message travel in
-// the callback data, so no server-side state is needed.
+// and the command that requested it. Danger (red), like the back buttons.
+// Owner and command message travel in the callback data, so no
+// server-side state is needed.
 func rankingTrashButton(subject *rankingSubject) telego.InlineKeyboardButton {
 	var ownerID int64
 	commandID := 0
@@ -260,6 +263,7 @@ func rankingTrashButton(subject *rankingSubject) telego.InlineKeyboardButton {
 	}
 	return telego.InlineKeyboardButton{
 		Text:         "🗑️",
+		Style:        telego.ButtonStyleDanger,
 		CallbackData: fmt.Sprintf("rankdel_%d_%d", ownerID, commandID),
 	}
 }

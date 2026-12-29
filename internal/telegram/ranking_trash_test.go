@@ -98,8 +98,8 @@ func TestGroupRankingCarriesTrashButton(t *testing.T) {
 		t.Fatalf("group ranking keyboard: %+v", markup)
 	}
 	btn := markup.InlineKeyboard[0][0]
-	if btn.Text != "🗑️" || btn.CallbackData != "rankdel_2_49" {
-		t.Fatalf("trash button = %+v", btn)
+	if btn.Text != "🗑️" || btn.CallbackData != "rankdel_2_49" || btn.Style != telego.ButtonStyleDanger {
+		t.Fatalf("trash button = %+v, want danger style", btn)
 	}
 }
 

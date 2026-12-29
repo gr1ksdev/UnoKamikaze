@@ -113,12 +113,15 @@ func (b *Bot) SetRankingService(service *ranking.Service) {
 	b.cmdHandler.rankingService = service
 }
 
-// handleRanking sends the month table with the subject's statistics folded
-// below it. The subject is the caller for /ranking (and its /stats alias)
-// and the winner for the ranking shown when a match ends.
-func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64, lang i18n.Lang, subject *rankingSubject, groupTitle string) {
+// handleRanking sends the month table. The subject's statistics card
+// folds below it only when includeCard is set — that is, only when the
+// user asked with /ranking (or its /stats alias). The ranking shown when
+// a match ends is the table alone: nobody requested a card there
+// (Gabriel, 2026-12-29). The subject still owns the trash button either
+// way: the caller for the command, the winner after a match.
+func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64, lang i18n.Lang, subject *rankingSubject, groupTitle string, includeCard bool) {
 	var avatarCh chan []byte
-	if subject != nil {
+	if includeCard && subject != nil {
 		avatarCh = h.fetchAvatarAsync(ctx, subject.userID)
 	}
 	readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -133,7 +136,7 @@ func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64, lang i
 	}
 	var blocks []*statsBlock
 	fallback := RenderGroupRankingLang(lang, group)
-	if subject != nil {
+	if includeCard && subject != nil {
 		statsCtx, cancelStats := context.WithTimeout(ctx, 10*time.Second)
 		stats, statsErr := h.rankingService.ReadMonthlyPlayerStats(statsCtx, chatID, subject.userID, group.System)
 		cancelStats()

@@ -83,8 +83,8 @@ func sendPrivateRanking(b *Bot) {
 	b.cmdHandler.HandleMessage(context.Background(), &telego.Message{
 		MessageID: 42,
 		Chat:      telego.Chat{ID: 777, Type: "private"},
-		From: &telego.User{ID: 777, FirstName: "Freddy", LanguageCode: "pt-br"},
-		Text: "/ranking@unokamikaze",
+		From:      &telego.User{ID: 777, FirstName: "Freddy", LanguageCode: "pt-br"},
+		Text:      "/ranking@unokamikaze",
 	})
 }
 
@@ -236,7 +236,7 @@ func TestGroupRankingRichFailureFallsBackToText(t *testing.T) {
 	api := newMockBotAPI()
 	api.SendRichMessageErr = errors.New("rich rejected")
 	b := groupRankingBot(api)
-	b.cmdHandler.handleRanking(context.Background(), -100, i18n.PT, &rankingSubject{userID: 2, name: "Senzu"}, "Amigos")
+	b.cmdHandler.handleRanking(context.Background(), -100, i18n.PT, &rankingSubject{userID: 2, name: "Senzu"}, "Amigos", true)
 	if len(api.SentMessages) != 1 {
 		t.Fatalf("expected one text fallback: %+v", api.SentMessages)
 	}
@@ -267,12 +267,23 @@ func TestPostGameRankingIsSameRichTable(t *testing.T) {
 	}
 	html := api.SentRichMessages[0].RichMessage.HTML
 	table := renderGroupRankingRich(i18n.PT, sampleGroupRanking())
-	if !strings.HasPrefix(html, table) {
+	if html != table {
 		t.Fatalf("post-game ranking differs from /ranking table: %s", html)
 	}
-	// The winner's statistics fold below the table.
-	if !strings.Contains(html, "<details>") || !strings.Contains(html, "📊 Minhas estatísticas") {
-		t.Fatalf("winner stats block missing: %s", html)
+	// No statistics card after a match: nobody requested one. The card
+	// only comes with /ranking (Gabriel, 2026-12-29).
+	if strings.Contains(html, "<details>") || strings.Contains(html, "📊 Minhas estatísticas") ||
+		strings.Contains(html, "tg://photo") || len(api.SentRichMessages[0].RichMessage.Media) != 0 {
+		t.Fatalf("post-game ranking carries a stats card: %s", html)
+	}
+	// The trash button stays, owned by the winner, in danger (red).
+	markup, _ := api.SentRichMessages[0].ReplyMarkup.(*telego.InlineKeyboardMarkup)
+	if markup == nil || len(markup.InlineKeyboard) != 1 || len(markup.InlineKeyboard[0]) != 1 {
+		t.Fatalf("post-game ranking keyboard: %+v", markup)
+	}
+	btn := markup.InlineKeyboard[0][0]
+	if btn.Text != "🗑️" || btn.CallbackData != "rankdel_1_0" || btn.Style != telego.ButtonStyleDanger {
+		t.Fatalf("post-game trash button = %+v", btn)
 	}
 }
 

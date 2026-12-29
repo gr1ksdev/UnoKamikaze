@@ -99,7 +99,9 @@ func (b *Bot) notifyPoints(ctx context.Context, result ranking.Result) {
 		b.logger.Warn("failed to send committed game points", "game_id", result.GameID, "chat_id", result.ChatID, "error", err)
 	}
 	// Telegram delivery does not roll back scores or retain/requeue a DB result.
-	// The winner's statistics fold under the post-match table.
+	// Post-match ranking is the table alone, no statistics card: the card
+	// only comes when a user asks with /ranking (Gabriel, 2026-12-29).
+	// The winner still owns the trash button.
 	var winner *rankingSubject
 	for _, p := range result.Players {
 		if p.Position == 1 {
@@ -107,7 +109,7 @@ func (b *Bot) notifyPoints(ctx context.Context, result ranking.Result) {
 			break
 		}
 	}
-	b.cmdHandler.handleRanking(ctx, result.ChatID, lang, winner, "")
+	b.cmdHandler.handleRanking(ctx, result.ChatID, lang, winner, "", false)
 }
 
 func renderPoints(lang i18n.Lang, result ranking.Result) string {

@@ -218,9 +218,19 @@ func TestPostCommitRankingReadsUpdatedHistoryAndMatchesCommand(t *testing.T) {
 		t.Fatal(api.SentMessages, api.SentRichMessages)
 	}
 	automatic := api.SentRichMessages[0].RichMessage.HTML
+	// The post-match ranking is the table alone; the card only comes
+	// when a user asks with /ranking (Gabriel, 2026-12-29).
+	if strings.Contains(automatic, "<details>") || strings.Contains(automatic, "tg://photo") {
+		t.Fatal("post-match ranking carries a stats card", automatic)
+	}
 	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 42, Type: "group"}, From: &telego.User{ID: 999, LanguageCode: "pt-br"}, Text: "/ranking@unokamikaze"})
-	if len(api.SentRichMessages) != 2 || api.SentRichMessages[1].RichMessage.HTML != automatic || reads != 2 {
-		t.Fatal("different command renderer")
+	if len(api.SentRichMessages) != 2 || reads != 2 {
+		t.Fatal("command ranking missing")
+	}
+	command := api.SentRichMessages[1].RichMessage.HTML
+	if !strings.HasPrefix(command, automatic) || !strings.Contains(command, "<details>") ||
+		!strings.Contains(command, "tg://photo?id=stats") {
+		t.Fatal("command ranking is not the same table plus the card", command)
 	}
 	// Failed and duplicate commits never consult or announce a fresh ranking.
 	for _, testRepo := range []*resultRepo{{err: errors.New("commit failed")}, {commit: ranking.Commit{Scored: true, AlreadyPersisted: true}}} {

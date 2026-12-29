@@ -388,7 +388,7 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 	switch id {
 	case cmdRanking, cmdStats:
 		h.handleRanking(ctx, msg.Chat.ID, langFrom(ctx),
-			&rankingSubject{userID: int64(actorID), name: observedName(*msg.From), commandMessageID: msg.MessageID}, msg.Chat.Title)
+			&rankingSubject{userID: int64(actorID), name: observedName(*msg.From), commandMessageID: msg.MessageID}, msg.Chat.Title, true)
 	case cmdNew:
 		h.handleNovoObserved(ctx, actorID, chatID, msg.Chat.Title, msg.From)
 	case cmdX1New:
