@@ -4,7 +4,11 @@ const (
 	// PlacementPolicyV1 counts all and only valid final placements. Late join and
 	// previous leaves/reentries do not affect eligibility. A sole remaining
 	// player still receives the top award; N=0 has nobody to award.
-	PlacementPolicyV1         = "completed-placements-v1"
+	PlacementPolicyV1 = "completed-placements-v1"
+	// PlacementPolicyV2 is base 5 in Colocação (winner 5, last 0);
+	// V1 was base 10. Migration 0020 halves stored V1 Colocação scores
+	// and stamps those games V2, so conversion happens exactly once.
+	PlacementPolicyV2         = "completed-placements-v2"
 	StatusNeedsDecision       = "needs_product_decision"
 	StatusScored              = "scored"
 	StatusInsufficientPlayers = "insufficient_eligible_players"
@@ -55,7 +59,7 @@ func Prepare(result Result) (Result, error) {
 	if r.PolicyVersion != "" {
 		return r, nil
 	}
-	r.PolicyVersion = PlacementPolicyV1
+	r.PolicyVersion = PlacementPolicyV2
 	n := r.EligibleCount()
 	if n >= 1 {
 		for i := range r.Players {

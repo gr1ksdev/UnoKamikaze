@@ -231,6 +231,7 @@ const (
 	WaitingColorChoose         Key = "waiting_color_choose"
 	WaitingSwapBlock           Key = "waiting_swap_block"
 	TurnOf                     Key = "turn_of"
+	StillTurnOf                Key = "still_turn_of"
 	ChooseColorPrompt          Key = "choose_color_prompt"
 	ChooseSwapPrompt           Key = "choose_swap_prompt"
 	SwapBlockPrompt            Key = "swap_block_prompt"
@@ -434,7 +435,7 @@ var Keys = []Key{
 	RankReverse, RankSkip, RankSwap, RankWild, RankWildDrawFour, LobbyLockedStart,
 	LobbyLockedNeedTwo, LobbyOpen, LobbyOpenNeedTwo, GameEnded, ClosedCancelled, ClosedDeparture,
 	TopCard, ActiveColorLine, DrawAccumulated, PlacementsLabel, PlacementsTitle, WaitingSwapChoose,
-	WaitingColorChoose, WaitingSwapBlock, TurnOf, ChooseColorPrompt, ChooseSwapPrompt, SwapBlockPrompt,
+	WaitingColorChoose, WaitingSwapBlock, TurnOf, StillTurnOf, ChooseColorPrompt, ChooseSwapPrompt, SwapBlockPrompt,
 	SkipNotice, BluffCaught, BluffNotCaught, HandPassed, SwapBlockedMsg, LostTurnBlock,
 	UnoAnnouncement, GameStartedTitle, GameStartedToast, StateUpdated, JoinedGame, LeftGame,
 	KickedPlayer, CancelledByAdmin, CancelledByOwner, RoomUnlocked, RoomLocked, RoomAlreadyOpen,

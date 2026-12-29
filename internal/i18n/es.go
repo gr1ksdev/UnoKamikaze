@@ -147,6 +147,7 @@ var catalogES = map[Key]string{
 	WaitingColorChoose:         "🎨 <b>Esperando a que %s elija el color.</b>",
 	WaitingSwapBlock:           "🔀 <b>Esperando a que %s entregue su mano o bloquee el intercambio.</b>",
 	TurnOf:                     "Turno de: %s",
+	StillTurnOf:                "Sigue siendo tu turno: %s",
 	ChooseColorPrompt:          "🎨 %s, elige un color:",
 	ChooseSwapPrompt:           "🔀 %s, elige con quién intercambiar (o quédate tu mano):",
 	SwapBlockPrompt:            "🔀 %s, entrega tu mano o bloquea el intercambio:",

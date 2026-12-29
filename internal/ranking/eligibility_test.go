@@ -33,11 +33,11 @@ func TestEligibleScores(t *testing.T) {
 			n, abandoned int
 			updated      []Units
 		}{
-			{"normal_two", 2, 0, []Units{1000, 0}},
-			{"normal_three", 3, 0, []Units{1000, 500, 0}},
-			{"normal_eight", 8, 0, []Units{1000, 857, 714, 571, 429, 286, 143, 0}},
-			{"eight_one_abandonment", 7, 1, []Units{1000, 833, 667, 500, 333, 167, 0}},
-			{"eight_two_abandonments", 6, 2, []Units{1000, 800, 600, 400, 200, 0}},
+			{"normal_two", 2, 0, []Units{500, 0}},
+			{"normal_three", 3, 0, []Units{500, 250, 0}},
+			{"normal_eight", 8, 0, []Units{500, 429, 357, 286, 214, 143, 71, 0}},
+			{"eight_one_abandonment", 7, 1, []Units{500, 417, 333, 250, 167, 83, 0}},
+			{"eight_two_abandonments", 6, 2, []Units{500, 400, 300, 200, 100, 0}},
 		} {
 			t.Run(string(system)+"/"+tt.name, func(t *testing.T) {
 				input := finalFixture(tt.n, tt.abandoned)
@@ -110,7 +110,7 @@ func TestParticipationHistoryDoesNotChangeEligibility(t *testing.T) {
 			got := out.Players[index]
 			want := Units(0)
 			if tt.placed {
-				want = 500
+				want = 250
 			}
 			if got.Eligible() != tt.placed || got.Score != want || out.EligibleCount() != 3 {
 				t.Fatal("history changed eligibility", out)

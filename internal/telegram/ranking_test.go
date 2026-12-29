@@ -268,7 +268,7 @@ func TestInlineScoredClosureSendsExactlyResultAndRanking(t *testing.T) {
 	if len(api.SentMessages) != 1 || len(api.SentRichMessages) != 1 {
 		t.Fatalf("expected result message plus rich ranking: %+v %+v", api.SentMessages, api.SentRichMessages)
 	}
-	if !strings.HasPrefix(api.SentMessages[0].Text, "🏁 Partida encerrada\n\n🥇") || !strings.Contains(api.SentMessages[0].Text, "+10,00 pts") {
+	if !strings.HasPrefix(api.SentMessages[0].Text, "🏁 Partida encerrada\n\n🥇") || !strings.Contains(api.SentMessages[0].Text, "+5,00 pts") {
 		t.Fatal(api.SentMessages[0].Text)
 	}
 	if html := api.SentRichMessages[0].RichMessage.HTML; !strings.Contains(html, "🏆 Ranking de setembro") ||

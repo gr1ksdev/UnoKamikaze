@@ -148,6 +148,7 @@ var catalogRU = map[Key]string{
 	WaitingColorChoose:         "🎨 <b>Ждём, пока %s выберет цвет.</b>",
 	WaitingSwapBlock:           "🔀 <b>Ждём, пока %s отдаст карты или заблокирует обмен.</b>",
 	TurnOf:                     "Ходит: %s",
+	StillTurnOf:                "Снова ваш ход: %s",
 	ChooseColorPrompt:          "🎨 %s, выберите цвет:",
 	ChooseSwapPrompt:           "🔀 %s, выберите, с кем меняться (или оставьте карты себе):",
 	SwapBlockPrompt:            "🔀 %s, отдайте карты или заблокируйте обмен:",

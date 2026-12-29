@@ -57,6 +57,9 @@ func rankingRichSection(lang i18n.Lang, sec *ranking.UserMonthlyRankingSection, 
 		}
 		fmt.Fprintf(&text, "<tr><td>%s</td><td></td></tr>", label)
 	}
+	// The total is the caller's own line in the private table (every row
+	// above it is one of their groups): mark it like the highlighted row
+	// of the group ranking.
 	fmt.Fprintf(&text, "<tr><td><b>%s</b></td><td align=\"right\"><b>%s</b></td></tr></table>",
 		html.EscapeString(i18n.T(lang, i18n.RankingTotal)),
 		formatScoreLang(lang, sec.System, sec.TotalScore))
@@ -146,8 +149,11 @@ func rankingPoints(lang i18n.Lang, system groups.RankingSystem, score ranking.Un
 
 // renderGroupRankingRich renders the approved table with every ranked
 // player that fits the rich size budget; the tail folds into a
-// "… e mais N jogadores" row, mirroring the plain-text rendering.
-func renderGroupRankingRich(lang i18n.Lang, group ranking.GroupRanking) string {
+// "… e mais N jogadores" row, mirroring the plain-text rendering. The
+// highlightUserID row (whoever asked with /ranking, or the winner after
+// a match) stands out bold on all three cells, no marker
+// (Gabriel, 2026-12-29).
+func renderGroupRankingRich(lang i18n.Lang, group ranking.GroupRanking, highlightUserID int64) string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "<h2>%s</h2>", html.EscapeString(groupRankingTitle(lang, group)))
 	if group.Total == 0 {
@@ -159,10 +165,17 @@ func renderGroupRankingRich(lang i18n.Lang, group ranking.GroupRanking) string {
 		html.EscapeString(i18n.T(lang, i18n.RankingPtsCol)))
 	shown := 0
 	for i, entry := range group.Entries {
-		row := fmt.Sprintf("<tr><td align=\"center\">%s</td><td>%s</td><td align=\"right\"><b>%s</b></td></tr>",
-			rankingPositionLabel(i+1),
-			rankingDisplayName(entry.DisplayName, entry.UserID),
-			rankingPoints(lang, group.System, entry.Score))
+		position := rankingPositionLabel(i + 1)
+		name := rankingDisplayName(entry.DisplayName, entry.UserID)
+		points := rankingPoints(lang, group.System, entry.Score)
+		var row string
+		if highlightUserID != 0 && entry.UserID == highlightUserID {
+			row = fmt.Sprintf("<tr><td align=\"center\"><b>%s</b></td><td><b>%s</b></td><td align=\"right\"><b>%s</b></td></tr>",
+				position, name, points)
+		} else {
+			row = fmt.Sprintf("<tr><td align=\"center\">%s</td><td>%s</td><td align=\"right\"><b>%s</b></td></tr>",
+				position, name, points)
+		}
 		if shown > 0 && text.Len()+len(row) > rankingRichLimit {
 			break
 		}

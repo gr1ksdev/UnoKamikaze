@@ -31,17 +31,16 @@ func NewUserCache(limit int) *UserCache {
 	}
 }
 
-func (c *UserCache) Put(id uno.PlayerID, firstName, username string) {
+// Put caches only the display name. The username is accepted for call-site
+// compatibility but never shown: narrator lines leaked "Nome (@username)"
+// (Gabriel, 2026-12-29), and mentions already link via tg://user?id=.
+func (c *UserCache) Put(id uno.PlayerID, firstName, _ string) {
 	if id <= 0 {
 		return
 	}
 	name := strings.TrimSpace(firstName)
-	if username != "" {
-		if name == "" {
-			name = "@" + username
-		} else {
-			name = fmt.Sprintf("%s (@%s)", name, username)
-		}
+	if name == "" {
+		return
 	}
 
 	c.mu.Lock()
@@ -174,6 +173,14 @@ func (r *Renderer) SetBotID(id int64) { r.botID.Store(id) }
 // Events and confirmations must use the resulting view, not the previous turn.
 func (r *Renderer) PlayerLink(lang i18n.Lang, id uno.PlayerID, view game.PublicGameView) string {
 	name := html.EscapeString(r.userCache.GetRawNameLang(lang, id))
+	// Whoever went out first keeps their name bold until the match ends,
+	// wherever the bot names them (Gabriel, 2026-12-29).
+	for _, pl := range view.Placements {
+		if pl.Position == 1 && pl.PlayerID == id {
+			name = "<b>" + name + "</b>"
+			break
+		}
+	}
 	target := r.botID.Load()
 	if target <= 0 {
 		return name
@@ -380,6 +387,16 @@ func (r *Renderer) RenderDecision(lang i18n.Lang, view game.PublicGameView) stri
 	}
 }
 
+// renderDecisionAfter is RenderDecision for the message right after an
+// action: when the same player who just acted is up again, the narrator
+// says so instead of repeating the plain turn line (Gabriel, 2026-12-29).
+func (r *Renderer) renderDecisionAfter(lang i18n.Lang, actorID uno.PlayerID, view game.PublicGameView) string {
+	if view.Phase == uno.TakingTurn && actorID > 0 && view.CurrentTurn == actorID {
+		return i18n.T(lang, i18n.StillTurnOf, r.PlayerLink(lang, actorID, view))
+	}
+	return r.RenderDecision(lang, view)
+}
+
 // RenderActionConfirmation renders the only message posted for an accepted
 // action. The sticker posted by inline mode already shows the card, so the
 // confirmation carries just whose decision is next. A bluff challenge has no
@@ -443,7 +460,7 @@ func (r *Renderer) RenderActionConfirmation(lang i18n.Lang, actorID uno.PlayerID
 		}
 		return prefix + "\n\n" + final
 	}
-	block := r.RenderDecision(lang, outcome.View)
+	block := r.renderDecisionAfter(lang, actorID, outcome.View)
 	if outcome.View.DrawCounter > 0 {
 		accumulated := i18n.T(lang, i18n.DrawAccumulated, outcome.View.DrawCounter, i18n.CardWord(lang, outcome.View.DrawCounter))
 		if block != "" {

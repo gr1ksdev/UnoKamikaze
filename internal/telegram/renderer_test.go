@@ -22,7 +22,7 @@ func TestUserCache_HtmlEscapeAndEviction(t *testing.T) {
 	cache.Put(2, "Bob & Co", "")
 
 	link1 := renderer.PlayerLink(i18n.PT, 1, game.PublicGameView{})
-	if !strings.Contains(link1, "Alice &lt;alert&gt; (@alice_evil)") {
+	if !strings.Contains(link1, "Alice &lt;alert&gt;") || strings.Contains(link1, "alice_evil") {
 		t.Errorf("expected escaped html link, got: %s", link1)
 	}
 
@@ -338,7 +338,7 @@ func TestRendererMentionTargetsFollowResultingTurn(t *testing.T) {
 
 func assertMentionTargets(t *testing.T, text string, cache *UserCache, real uno.PlayerID, botID int64) {
 	t.Helper()
-	links := regexp.MustCompile(`<a href="tg://user\?id=([0-9]+)">([^<]*)</a>`).FindAllStringSubmatch(text, -1)
+	links := regexp.MustCompile(`<a href="tg://user\?id=([0-9]+)">(?:<b>)?([^<]*)(?:</b>)?</a>`).FindAllStringSubmatch(text, -1)
 	if len(links) == 0 {
 		t.Fatalf("missing mentions: %s", text)
 	}

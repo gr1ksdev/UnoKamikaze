@@ -194,7 +194,7 @@ func TestConfirmationNarratesDrawAndAccumulatedPenalty(t *testing.T) {
 	out.View = v
 	out.Events = []uno.Event{{Type: uno.CardsDrawn, PlayerID: 22, Count: 1}}
 	text = plainGameplay(r.RenderActionConfirmation(i18n.PT, 22, uno.Action{Type: uno.DrawCard}, out))
-	requireGameplay(t, text, "Vez de: Mezi")
+	requireGameplay(t, text, "Ainda é sua Vez: Mezi")
 	if strings.Contains(text, "passou a vez") {
 		t.Fatalf("retained draw was narrated as a pass: %s", text)
 	}

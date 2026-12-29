@@ -69,6 +69,12 @@ func RenderGroupRanking(group ranking.GroupRanking) string {
 }
 
 func RenderGroupRankingLang(lang i18n.Lang, group ranking.GroupRanking) string {
+	return renderGroupRankingLang(lang, group, 0)
+}
+
+// renderGroupRankingLang is the plain-text fallback of the rich table.
+// The highlighted player's line goes bold, same as the rich table.
+func renderGroupRankingLang(lang i18n.Lang, group ranking.GroupRanking, highlightUserID int64) string {
 	title := i18n.T(lang, i18n.RankingGroupTitle)
 	if month := localizedMonthName(lang, group.MonthName, group.MonthStart); month != "" {
 		title += " · " + month
@@ -81,6 +87,9 @@ func RenderGroupRankingLang(lang i18n.Lang, group ranking.GroupRanking) string {
 	shown := 0
 	for i, entry := range group.Entries {
 		line := fmt.Sprintf("%s %s · %s", placementLabel(i+1), rankingName(entry.DisplayName, entry.UserID), formatScoreLang(lang, group.System, entry.Score))
+		if highlightUserID != 0 && entry.UserID == highlightUserID {
+			line = "<b>" + line + "</b>"
+		}
 		candidate := text
 		if shown > 0 {
 			candidate += "\n"
@@ -118,8 +127,14 @@ func (b *Bot) SetRankingService(service *ranking.Service) {
 // user asked with /ranking (or its /stats alias). The ranking shown when
 // a match ends is the table alone: nobody requested a card there
 // (Gabriel, 2026-12-29). The subject still owns the trash button either
-// way: the caller for the command, the winner after a match.
+// way: the caller for the command, the winner after a match. The
+// subject's own row is highlighted in the table either way, so whoever
+// asked (or just won) finds themselves at a glance.
 func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64, lang i18n.Lang, subject *rankingSubject, groupTitle string, includeCard bool) {
+	var highlightUserID int64
+	if subject != nil {
+		highlightUserID = subject.userID
+	}
 	var avatarCh chan []byte
 	if includeCard && subject != nil {
 		avatarCh = h.fetchAvatarAsync(ctx, subject.userID)
@@ -135,7 +150,7 @@ func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64, lang i
 		return
 	}
 	var blocks []*statsBlock
-	fallback := RenderGroupRankingLang(lang, group)
+	fallback := renderGroupRankingLang(lang, group, highlightUserID)
 	if includeCard && subject != nil {
 		statsCtx, cancelStats := context.WithTimeout(ctx, 10*time.Second)
 		stats, statsErr := h.rankingService.ReadMonthlyPlayerStats(statsCtx, chatID, subject.userID, group.System)
@@ -160,7 +175,7 @@ func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64, lang i
 			fallback += "\n\n" + block.text()
 		}
 	}
-	richHTML := renderGroupRankingRich(lang, group)
+	richHTML := renderGroupRankingRich(lang, group, highlightUserID)
 	for _, b := range blocks {
 		richHTML += b.html()
 	}

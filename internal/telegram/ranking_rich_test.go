@@ -152,7 +152,7 @@ func sampleGroupRanking() ranking.GroupRanking {
 }
 
 func TestGroupRankingRichTable(t *testing.T) {
-	html := renderGroupRankingRich(i18n.PT, sampleGroupRanking())
+	html := renderGroupRankingRich(i18n.PT, sampleGroupRanking(), 0)
 	for _, want := range []string{
 		"<h2>🏆 Ranking de dezembro</h2>",
 		`<th align="center">#</th><th>Jogador</th><th align="right">Pts</th>`,
@@ -172,15 +172,48 @@ func TestGroupRankingRichTable(t *testing.T) {
 	}
 }
 
+// Whoever asked with /ranking finds their own row bold; the other rows
+// keep the approved layout untouched, in rich and fallback alike.
+func TestGroupRankingHighlightsCallerRow(t *testing.T) {
+	html := renderGroupRankingRich(i18n.PT, sampleGroupRanking(), 2)
+	want := `<tr><td align="center"><b>🥈</b></td><td><b>Senzu</b></td><td align="right"><b>44,0</b></td></tr>`
+	if !strings.Contains(html, want) {
+		t.Fatalf("caller row not highlighted: %s", html)
+	}
+	if strings.Count(html, "<b>") != 7 { // 3 caller cells + 4 other points cells
+		t.Fatalf("only the caller row may be bold: %s", html)
+	}
+	if !strings.Contains(html, `<td>Freddy</td>`) {
+		t.Fatalf("other rows changed: %s", html)
+	}
+	// No highlight requested, or caller outside the table: no highlight.
+	if got := renderGroupRankingRich(i18n.PT, sampleGroupRanking(), 0); strings.Contains(got, "<b>🥈</b>") {
+		t.Fatalf("unexpected highlight without caller: %s", got)
+	}
+	if got := renderGroupRankingRich(i18n.PT, sampleGroupRanking(), 999); strings.Contains(got, "<b>🥈</b>") {
+		t.Fatalf("unexpected highlight for absent caller: %s", got)
+	}
+	fallback := renderGroupRankingLang(i18n.PT, sampleGroupRanking(), 2)
+	if !strings.Contains(fallback, "<b>🥈 Senzu · 44,00 pts</b>") ||
+		strings.Contains(fallback, "<b>🥇 Freddy") {
+		t.Fatalf("fallback highlight wrong: %s", fallback)
+	}
+	// Private ranking: the Total line is the caller's own row.
+	private := rankingRichBody(i18n.PT, samplePrivateRankings(), groups.Updated, nil)
+	if !strings.Contains(private, "<b>Total</b>") {
+		t.Fatalf("private total not highlighted: %s", private)
+	}
+}
+
 func TestGroupRankingRichLegacyIntegersAndEmpty(t *testing.T) {
 	group := sampleGroupRanking()
 	group.System = groups.Legacy
 	group.Entries[0].Score = 3400
-	html := renderGroupRankingRich(i18n.PT, group)
+	html := renderGroupRankingRich(i18n.PT, group, 0)
 	if !strings.Contains(html, "<b>34</b>") || strings.Contains(html, "34,0") {
 		t.Fatalf("legacy points must be integers: %s", html)
 	}
-	empty := renderGroupRankingRich(i18n.PT, ranking.GroupRanking{MonthName: "Dezembro"})
+	empty := renderGroupRankingRich(i18n.PT, ranking.GroupRanking{MonthName: "Dezembro"}, 0)
 	if !strings.Contains(empty, "🏆 Ranking de dezembro") ||
 		!strings.Contains(empty, "Ainda não há partidas pontuadas neste mês.") ||
 		strings.Contains(empty, "<table") {
@@ -196,7 +229,7 @@ func TestGroupRankingRichRemainingRow(t *testing.T) {
 			UserID: int64(i + 1), DisplayName: "JogadorComNomeLongo", Score: ranking.Units(2000 - i),
 		})
 	}
-	html := renderGroupRankingRich(i18n.PT, group)
+	html := renderGroupRankingRich(i18n.PT, group, 0)
 	if len(html) > rankingRichLimit+200 {
 		t.Fatalf("rich ranking over budget: %d bytes", len(html))
 	}
@@ -266,9 +299,13 @@ func TestPostGameRankingIsSameRichTable(t *testing.T) {
 		t.Fatalf("expected rich ranking after match: %+v", api.SentRichMessages)
 	}
 	html := api.SentRichMessages[0].RichMessage.HTML
-	table := renderGroupRankingRich(i18n.PT, sampleGroupRanking())
+	// Same table as /ranking, with the winner's row highlighted.
+	table := renderGroupRankingRich(i18n.PT, sampleGroupRanking(), 1)
 	if html != table {
 		t.Fatalf("post-game ranking differs from /ranking table: %s", html)
+	}
+	if !strings.Contains(html, `<td><b>Freddy</b></td>`) {
+		t.Fatalf("winner row not highlighted: %s", html)
 	}
 	// No statistics card after a match: nobody requested one. The card
 	// only comes with /ranking (Gabriel, 2026-12-29).
@@ -304,7 +341,7 @@ func TestRankingAndStatsFollowUserLanguage(t *testing.T) {
 		{i18n.ES, "Ranking de diciembre", "Jugador", "Tus rankings", "Diciembre", "Mis estadísticas", "Partidas"},
 		{i18n.RU, "Рейтинг за декабрь", "Игрок", "Ваши рейтинги", "декабрь", "Моя статистика", "Игры"},
 	} {
-		group := renderGroupRankingRich(tc.lang, sampleGroupRanking())
+		group := renderGroupRankingRich(tc.lang, sampleGroupRanking(), 0)
 		if !strings.Contains(group, tc.groupTitle) || !strings.Contains(group, tc.playerCol) {
 			t.Errorf("%s group ranking missing %q/%q: %s", tc.lang, tc.groupTitle, tc.playerCol, group)
 		}
@@ -320,13 +357,13 @@ func TestRankingAndStatsFollowUserLanguage(t *testing.T) {
 		if block.data.Stats[1].Label != tc.statsGames || block.data.Stats[1].Value != "3" {
 			t.Errorf("%s card games box = %+v, want label %q value 3", tc.lang, block.data.Stats[1], tc.statsGames)
 		}
-		empty := renderGroupRankingRich(tc.lang, ranking.GroupRanking{MonthName: "Dezembro"})
+		empty := renderGroupRankingRich(tc.lang, ranking.GroupRanking{MonthName: "Dezembro"}, 0)
 		if strings.Contains(empty, "Ainda não há") && tc.lang != i18n.PT {
 			t.Errorf("%s empty ranking still Portuguese: %s", tc.lang, empty)
 		}
 	}
 	// English decimal separator in the Pts column.
-	if got := renderGroupRankingRich(i18n.EN, sampleGroupRanking()); !strings.Contains(got, "<b>48.5</b>") {
+	if got := renderGroupRankingRich(i18n.EN, sampleGroupRanking(), 0); !strings.Contains(got, "<b>48.5</b>") {
 		t.Errorf("english ranking must use dot decimals: %s", got)
 	}
 }

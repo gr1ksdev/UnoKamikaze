@@ -151,11 +151,11 @@ func TestInlineHandler_PlayTurn_DrawAndPlayCard(t *testing.T) {
 
 	// Wait for dispatcher chat queue to execute task
 	waitForCondition(t, "turn confirmation message", func() bool {
-		return strings.Contains(mockAPI.LastSentMessage(), "Vez de:")
+		return strings.Contains(mockAPI.LastSentMessage(), "Vez:")
 	})
 
 	lastMsg := mockAPI.LastSentMessage()
-	if !strings.Contains(lastMsg, "Vez de:") {
+	if !strings.Contains(lastMsg, "Vez:") {
 		t.Fatalf("expected turn confirmation message sent to group, got: %s", lastMsg)
 	}
 
