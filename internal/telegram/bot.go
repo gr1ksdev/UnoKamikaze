@@ -186,6 +186,7 @@ func New(api BotAPI, service *game.Service, tokens *TokenStore, renderer *Render
 	b.cmdHandler = NewCommandHandler(api, service, renderer, tokens, "", logger)
 	b.cmdHandler.current = b.current
 	b.cbHandler = NewCallbackHandler(api, service, renderer, tokens, logger)
+	b.cbHandler.cmd = b.cmdHandler
 	b.cbHandler.current = b.current
 	b.cbHandler.x1Tracker = b.x1Tracker
 	b.cbHandler.observedCache = b.cmdHandler.observedCache

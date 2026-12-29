@@ -127,27 +127,20 @@ func (h *CommandHandler) statsMedia(ctx context.Context, b *statsBlock, forceRen
 // A stale cached file_id retries once with fresh uploads; a refused rich
 // message falls back to plain text once, never duplicated. Successful
 // uploads refresh the file_id cache for the next /ranking.
-func (h *CommandHandler) sendRankingRich(ctx context.Context, chatID int64, richHTML, fallback string, blocks []*statsBlock) {
+func (h *CommandHandler) sendRankingRich(ctx context.Context, chatID int64, richHTML, fallback string, blocks []*statsBlock, markup *telego.InlineKeyboardMarkup) {
 	send := func(forceRender bool) (*telego.Message, bool, error) {
-		media := make([]telego.InputRichMessageMedia, 0, len(blocks))
-		usedCache := false
-		for _, b := range blocks {
-			entry, cacheHit, err := h.statsMedia(ctx, b, forceRender)
-			if err != nil {
-				h.logger.WarnContext(ctx, "stats card render failed, sending ranking without it",
-					"chat_id", chatID, "error", err)
-				continue
-			}
-			usedCache = usedCache || cacheHit
-			media = append(media, entry)
-		}
+		media, usedCache := h.statsMediaList(ctx, chatID, blocks, forceRender)
 		sendCtx, cancel := context.WithTimeout(ctx, rankingRichSendLimit)
 		defer cancel()
-		message, err := h.bot.SendRichMessage(sendCtx, &telego.SendRichMessageParams{
+		params := &telego.SendRichMessageParams{
 			ChatID:          telego.ChatID{ID: chatID},
 			RichMessage:     telego.InputRichMessage{HTML: richHTML, Media: media},
 			ReplyParameters: replyParameters(ctx),
-		})
+		}
+		if markup != nil {
+			params.ReplyMarkup = markup
+		}
+		message, err := h.bot.SendRichMessage(sendCtx, params)
 		return message, usedCache, err
 	}
 
@@ -161,21 +154,134 @@ func (h *CommandHandler) sendRankingRich(ctx context.Context, chatID int64, rich
 		message, _, err = send(true)
 	}
 	if err == nil {
-		if h.statsCache != nil {
-			ids := richPhotoFileIDs(message)
-			for i, b := range blocks {
-				if i < len(ids) {
-					h.statsCache.Put(b.token, ids[i])
-				}
-			}
-		}
+		h.cacheStatsFileIDs(message, blocks)
 		return
 	}
 	h.logger.WarnContext(ctx, "ranking rich message failed, falling back to text",
 		"chat_id", chatID, "error", err.Error())
 	fallbackCtx, cancel := context.WithTimeout(ctx, rankingRichSendLimit)
 	defer cancel()
-	h.reply(fallbackCtx, chatID, fallback, nil)
+	h.reply(fallbackCtx, chatID, fallback, markup)
+}
+
+// statsMediaList builds the media entries for the blocks, reusing cached
+// file_ids unless forceRender is set.
+func (h *CommandHandler) statsMediaList(ctx context.Context, chatID int64, blocks []*statsBlock, forceRender bool) ([]telego.InputRichMessageMedia, bool) {
+	media := make([]telego.InputRichMessageMedia, 0, len(blocks))
+	usedCache := false
+	for _, b := range blocks {
+		entry, cacheHit, err := h.statsMedia(ctx, b, forceRender)
+		if err != nil {
+			h.logger.WarnContext(ctx, "stats card render failed, sending ranking without it",
+				"chat_id", chatID, "error", err)
+			continue
+		}
+		usedCache = usedCache || cacheHit
+		media = append(media, entry)
+	}
+	return media, usedCache
+}
+
+// cacheStatsFileIDs refreshes the file_id cache from a sent/edited rich
+// message so the next /ranking (or a mode switch) skips the upload.
+func (h *CommandHandler) cacheStatsFileIDs(message *telego.Message, blocks []*statsBlock) {
+	if h.statsCache == nil {
+		return
+	}
+	ids := richPhotoFileIDs(message)
+	for i, b := range blocks {
+		if i < len(ids) {
+			h.statsCache.Put(b.token, ids[i])
+		}
+	}
+}
+
+// editRankingRich edits the private ranking message in place when the
+// player switches between Colocação and Vitória: same message, new table
+// and statistics block. A stale cached file_id retries once with a fresh
+// upload; a refused rich edit falls back to editing the same message to
+// plain text, never a new message.
+func (h *CommandHandler) editRankingRich(ctx context.Context, chatID int64, messageID int, richHTML, fallback string, blocks []*statsBlock, markup *telego.InlineKeyboardMarkup) {
+	edit := func(forceRender bool) (*telego.Message, bool, error) {
+		media, usedCache := h.statsMediaList(ctx, chatID, blocks, forceRender)
+		rich := telego.InputRichMessage{HTML: richHTML, Media: media}
+		editCtx, cancel := context.WithTimeout(ctx, rankingRichSendLimit)
+		defer cancel()
+		message, err := h.bot.EditMessageText(editCtx, &telego.EditMessageTextParams{
+			ChatID:      telego.ChatID{ID: chatID},
+			MessageID:   messageID,
+			RichMessage: &rich,
+			ReplyMarkup: markup,
+		})
+		return message, usedCache, err
+	}
+	message, usedCache, err := edit(false)
+	if err != nil && usedCache {
+		for _, b := range blocks {
+			if h.statsCache != nil {
+				h.statsCache.Delete(b.token)
+			}
+		}
+		message, _, err = edit(true)
+	}
+	if err == nil {
+		h.cacheStatsFileIDs(message, blocks)
+		return
+	}
+	h.logger.WarnContext(ctx, "ranking rich edit failed, falling back to text edit",
+		"chat_id", chatID, "error", err.Error())
+	editCtx, cancel := context.WithTimeout(ctx, rankingRichSendLimit)
+	defer cancel()
+	if _, err := h.bot.EditMessageText(editCtx, &telego.EditMessageTextParams{
+		ChatID:      telego.ChatID{ID: chatID},
+		MessageID:   messageID,
+		Text:        fallback,
+		ParseMode:   "HTML",
+		ReplyMarkup: markup,
+	}); err != nil {
+		h.logger.WarnContext(ctx, "ranking text edit failed", "chat_id", chatID, "error", err.Error())
+	}
+}
+
+// rankingModeButtons switches the private ranking between the two
+// systems: the selected mode is green, the other blue, like the language
+// picker. Only shown when the player has points in both systems.
+func rankingModeButtons(lang i18n.Lang, current groups.RankingSystem) *telego.InlineKeyboardMarkup {
+	style := func(system groups.RankingSystem) string {
+		if system == current {
+			return telego.ButtonStyleSuccess
+		}
+		return telego.ButtonStylePrimary
+	}
+	return &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{{
+		{Text: i18n.T(lang, i18n.RankingPlacement), Style: style(groups.Updated), CallbackData: "rank_updated"},
+		{Text: i18n.T(lang, i18n.RankingVictory), Style: style(groups.Legacy), CallbackData: "rank_legacy"},
+	}}}
+}
+
+// handleRankingModeCallback answers the Colocação/Vitória switch in the
+// private ranking, editing the same message to the chosen system.
+func (h *CallbackHandler) handleRankingModeCallback(ctx context.Context, cq *telego.CallbackQuery, action string) {
+	answer := func() {
+		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: cq.ID})
+	}
+	if cq.Message == nil || h.cmd == nil || h.cmd.rankingService == nil {
+		answer()
+		return
+	}
+	chat := cq.Message.GetChat()
+	if chat.Type == "group" || chat.Type == "supergroup" {
+		answer()
+		return
+	}
+	system := groups.Updated
+	if action == "legacy" {
+		system = groups.Legacy
+	}
+	answer()
+	lang := h.languageFor(ctx, &cq.From)
+	subject := &rankingSubject{userID: cq.From.ID, name: observedName(cq.From)}
+	h.cmd.editPrivateRanking(ctx, chat.ID, cq.Message.GetMessageID(), subject, lang, system)
 }
 
 // richPhotoFileIDs extracts photo file_ids from a sent rich message, in
@@ -194,8 +300,11 @@ func richPhotoFileIDs(message *telego.Message) []string {
 }
 
 // buildStatsBlock assembles the card data for one subject and system.
+// displayScore is the month total shown in the table above the card,
+// imports included, so the card never contradicts the table; the
+// per-game statistics still come from real games only.
 func buildStatsBlock(id string, lang i18n.Lang, subject *rankingSubject, subtitle string,
-	stats ranking.MonthlyPlayerStats, avatar []byte) *statsBlock {
+	stats ranking.MonthlyPlayerStats, displayScore ranking.Units, avatar []byte) *statsBlock {
 	modeKey := i18n.RankingPlacementName
 	if stats.System == groups.Legacy {
 		modeKey = i18n.RankingVictoryName
@@ -204,8 +313,12 @@ func buildStatsBlock(id string, lang i18n.Lang, subject *rankingSubject, subtitl
 		Name:     subject.name,
 		Subtitle: subtitle,
 		Badge:    i18n.T(lang, i18n.CardBadge, i18n.T(lang, modeKey)),
-		Avatar:   avatar,
-		Stats:    rankingStatItems(lang, stats),
+		Victory:  stats.System == groups.Legacy,
+		// The template plate already carries the Portuguese badge;
+		// only other languages need it covered and redrawn.
+		BadgeInTemplate: lang == i18n.PT,
+		Avatar:          avatar,
+		Stats:           rankingStatItems(lang, stats, displayScore),
 	}
 	return &statsBlock{
 		id: id, lang: lang, stats: stats, data: data,
@@ -216,7 +329,7 @@ func buildStatsBlock(id string, lang i18n.Lang, subject *rankingSubject, subtitl
 // rankingStatItems formats the seven card boxes for the system: Colocação
 // rewards consistency (points per game, average position), Vitória only
 // cares about escaping last place (not-last %, best streak).
-func rankingStatItems(lang i18n.Lang, stats ranking.MonthlyPlayerStats) [7]statscard.RankingStat {
+func rankingStatItems(lang i18n.Lang, stats ranking.MonthlyPlayerStats, displayScore ranking.Units) [7]statscard.RankingStat {
 	sep := ","
 	if lang == i18n.EN {
 		sep = "."
@@ -228,12 +341,14 @@ func rankingStatItems(lang i18n.Lang, stats ranking.MonthlyPlayerStats) [7]stats
 	games := float64(stats.Games)
 	pointsPerGame, avgPosition, notLast := 0.0, 0.0, 0.0
 	if stats.Games > 0 {
+		// Real games only: imported points have no games behind them,
+		// so dividing the table total would invent a pace.
 		pointsPerGame = float64(stats.Score) / 100 / games
 		avgPosition = float64(stats.PositionSum) / games
 		notLast = float64(stats.Games-stats.LastPlaces) * 100 / games
 	}
 	items := [7]statscard.RankingStat{
-		{Icon: "⭐", Value: rankingPoints(lang, stats.System, stats.Score), Label: i18n.T(lang, i18n.CardPointsMonth)},
+		{Icon: "⭐", Value: rankingPoints(lang, stats.System, displayScore), Label: i18n.T(lang, i18n.CardPointsMonth)},
 		{Icon: "🎮", Value: strconv.FormatInt(stats.Games, 10), Label: i18n.T(lang, i18n.CardGames)},
 		{Icon: "🏆", Value: strconv.FormatInt(stats.Wins, 10), Label: i18n.T(lang, i18n.CardWins)},
 		{},

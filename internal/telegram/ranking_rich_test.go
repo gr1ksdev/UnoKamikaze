@@ -32,10 +32,10 @@ func samplePrivateRankings() ranking.UserMonthlyRankings {
 }
 
 func TestRankingRichBody(t *testing.T) {
-	body := rankingRichBody(i18n.PT, samplePrivateRankings(), nil)
+	body := rankingRichBody(i18n.PT, samplePrivateRankings(), groups.Updated, nil)
 	for _, want := range []string{
 		"<h2>🏆 Seus rankings</h2>", "Dezembro", "⚡ Colocação", "᯽UNO᯽",
-		"10,00 pts", "🕹️ Vitória", "Uno teste", "34 pts", "<b>Total</b>", "<table",
+		"10,00 pts", "<b>Total</b>", "<table",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("body missing %q: %s", want, body)
@@ -44,13 +44,22 @@ func TestRankingRichBody(t *testing.T) {
 	if strings.Contains(body, "<details>") {
 		t.Fatalf("no stats block expected without blocks: %s", body)
 	}
+	// One mode at a time: the other system is behind the switch button.
+	if strings.Contains(body, "Uno teste") || strings.Contains(body, "34 pts") {
+		t.Fatalf("legacy section leaked into placement view: %s", body)
+	}
+	legacy := rankingRichBody(i18n.PT, samplePrivateRankings(), groups.Legacy, nil)
+	if !strings.Contains(legacy, "🕹️ Vitória") || !strings.Contains(legacy, "34 pts") ||
+		strings.Contains(legacy, "᯽UNO᯽") {
+		t.Fatalf("legacy view wrong: %s", legacy)
+	}
 }
 
 func TestRankingRichEscapesGroupName(t *testing.T) {
 	rankings := samplePrivateRankings()
 	rankings.Updated.Entries[0].GroupName = `<b>hack</b>|x
 y`
-	final := rankingRichBody(i18n.PT, rankings, nil)
+	final := rankingRichBody(i18n.PT, rankings, groups.Updated, nil)
 	if strings.Contains(final, "<b>hack</b>") {
 		t.Fatalf("group name not escaped: %s", final)
 	}
@@ -89,12 +98,18 @@ func TestPrivateRankingSendsOneRichMessageNoDraft(t *testing.T) {
 		t.Fatalf("finals=%d, want 1", len(api.SentRichMessages))
 	}
 	html := api.SentRichMessages[0].RichMessage.HTML
-	// Both systems fold the caller's statistics below their section.
-	if strings.Count(html, "<details>") != 2 || !strings.Contains(html, "📊 Minhas estatísticas") {
-		t.Fatalf("stats blocks missing: %s", html)
+	// One mode at a time, one statistics block, switch buttons below.
+	if strings.Count(html, "<details>") != 1 || !strings.Contains(html, "📊 Minhas estatísticas") {
+		t.Fatalf("stats block missing or duplicated: %s", html)
 	}
-	if len(api.SentRichMessages[0].RichMessage.Media) != 2 {
-		t.Fatalf("card media = %d, want 2", len(api.SentRichMessages[0].RichMessage.Media))
+	if len(api.SentRichMessages[0].RichMessage.Media) != 1 {
+		t.Fatalf("card media = %d, want 1", len(api.SentRichMessages[0].RichMessage.Media))
+	}
+	markup, _ := api.SentRichMessages[0].ReplyMarkup.(*telego.InlineKeyboardMarkup)
+	if markup == nil || len(markup.InlineKeyboard) != 1 || len(markup.InlineKeyboard[0]) != 2 ||
+		markup.InlineKeyboard[0][0].CallbackData != "rank_updated" ||
+		markup.InlineKeyboard[0][1].CallbackData != "rank_legacy" {
+		t.Fatalf("mode switch buttons missing: %+v", markup)
 	}
 	if len(api.SentMessages) != 0 {
 		t.Fatalf("plain text must not be sent on rich success: %+v", api.SentMessages)
@@ -111,7 +126,7 @@ func TestPrivateRankingRichFailureFallsBackToText(t *testing.T) {
 	}
 	text := api.SentMessages[0].Text
 	if !strings.Contains(text, "🏆 Seus rankings · Dezembro") || !strings.Contains(text, "• ᯽UNO᯽ · 10,00 pts") ||
-		!strings.Contains(text, "• Uno teste · 34 pts") {
+		strings.Contains(text, "• Uno teste · 34 pts") {
 		t.Fatalf("fallback text: %s", text)
 	}
 }
@@ -277,12 +292,12 @@ func TestRankingAndStatsFollowUserLanguage(t *testing.T) {
 		if !strings.Contains(group, tc.groupTitle) || !strings.Contains(group, tc.playerCol) {
 			t.Errorf("%s group ranking missing %q/%q: %s", tc.lang, tc.groupTitle, tc.playerCol, group)
 		}
-		final := rankingRichBody(tc.lang, samplePrivateRankings(), nil)
+		final := rankingRichBody(tc.lang, samplePrivateRankings(), groups.Updated, nil)
 		if !strings.Contains(final, tc.yourTitle) || !strings.Contains(final, tc.month) {
 			t.Errorf("%s private ranking missing %q/%q: %s", tc.lang, tc.yourTitle, tc.month, final)
 		}
 		block := buildStatsBlock("stats", tc.lang, &rankingSubject{userID: 1, name: "Ana"}, "",
-			ranking.MonthlyPlayerStats{System: groups.Updated, Games: 3, Wins: 1, Score: 700, PositionSum: 6}, nil)
+			ranking.MonthlyPlayerStats{System: groups.Updated, Games: 3, Wins: 1, Score: 700, PositionSum: 6}, 700, nil)
 		if !strings.Contains(block.html(), tc.statsTitle) {
 			t.Errorf("%s stats block missing %q: %s", tc.lang, tc.statsTitle, block.html())
 		}

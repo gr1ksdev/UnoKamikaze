@@ -141,14 +141,18 @@ func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64, lang i
 			h.logger.WarnContext(ctx, "failed to read monthly stats", "chat_id", chatID, "user_id", subject.userID, "error", statsErr)
 		} else {
 			rank := 0
+			displayScore := stats.Score
 			for i, entry := range group.Entries {
 				if entry.UserID == subject.userID {
 					rank = i + 1
+					// The table total, imports included: the card
+					// must show the same points as the table.
+					displayScore = entry.Score
 					break
 				}
 			}
 			block := buildStatsBlock("stats", lang, subject,
-				groupStatsSubtitle(lang, rank, groupTitle), stats, awaitAvatar(avatarCh))
+				groupStatsSubtitle(lang, rank, groupTitle), stats, displayScore, awaitAvatar(avatarCh))
 			blocks = append(blocks, block)
 			fallback += "\n\n" + block.text()
 		}
@@ -157,7 +161,7 @@ func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64, lang i
 	for _, b := range blocks {
 		richHTML += b.html()
 	}
-	h.sendRankingRich(ctx, chatID, richHTML, fallback, blocks)
+	h.sendRankingRich(ctx, chatID, richHTML, fallback, blocks, nil)
 }
 
 // RenderUserMonthlyRankings formats the user's monthly points per group for private chat.
@@ -166,14 +170,26 @@ func RenderUserMonthlyRankings(rankings ranking.UserMonthlyRankings) string {
 }
 
 func RenderUserMonthlyRankingsLang(lang i18n.Lang, rankings ranking.UserMonthlyRankings) string {
+	return renderUserMonthlyRankings(lang, rankings, nil)
+}
+
+// RenderUserMonthlyRankingsLangMode renders only one system's section:
+// the private ranking shows one mode at a time, switched by button.
+func RenderUserMonthlyRankingsLangMode(lang i18n.Lang, rankings ranking.UserMonthlyRankings, system groups.RankingSystem) string {
+	return renderUserMonthlyRankings(lang, rankings, &system)
+}
+
+func renderUserMonthlyRankings(lang i18n.Lang, rankings ranking.UserMonthlyRankings, only *groups.RankingSystem) string {
 	title := i18n.T(lang, i18n.RankingYourTitle)
 	if month := localizedMonthName(lang, rankings.MonthName, rankings.MonthStart); month != "" {
 		title += " · " + month
 	}
 	title += "\n\n"
 
-	hasUpdated := rankings.Updated != nil && len(rankings.Updated.Entries) > 0
-	hasLegacy := rankings.Legacy != nil && len(rankings.Legacy.Entries) > 0
+	hasUpdated := rankings.Updated != nil && len(rankings.Updated.Entries) > 0 &&
+		(only == nil || *only == groups.Updated)
+	hasLegacy := rankings.Legacy != nil && len(rankings.Legacy.Entries) > 0 &&
+		(only == nil || *only == groups.Legacy)
 
 	if !hasUpdated && !hasLegacy {
 		return title + i18n.T(lang, i18n.RankingEmptyPrivate)
@@ -268,11 +284,34 @@ func privateRankingRemainingLang(lang i18n.Lang, n int) string {
 	return "\n• " + i18n.T(lang, i18n.RankingMoreGroups, strconv.Itoa(n)) + "."
 }
 
-// handlePrivateRanking sends the user's monthly rankings per system, each
-// section with its statistics card folded below it (aggregated across the
-// groups playing that system). One normal rich message, no draft.
+// handlePrivateRanking sends the user's monthly ranking for ONE system:
+// its table with the statistics card folded below it. When the player has
+// points in both systems, buttons switch between Colocação and Vitória by
+// editing the same message; the default is the system they played more
+// this month (Colocação on a tie). One normal rich message, no draft.
 func (h *CommandHandler) handlePrivateRanking(ctx context.Context, chatID int64, subject *rankingSubject, lang i18n.Lang) {
-	avatarCh := h.fetchAvatarAsync(ctx, subject.userID)
+	rankings, ok := h.readPrivateRankings(ctx, chatID, subject, lang)
+	if !ok {
+		return
+	}
+	system, blocks := h.privateRankingView(ctx, subject, lang, rankings, nil)
+	richHTML, fallback, ordered, markup := privateRankingMessage(lang, rankings, system, blocks)
+	h.sendRankingRich(ctx, chatID, richHTML, fallback, ordered, markup)
+}
+
+// editPrivateRanking re-renders the private ranking message for the chosen
+// system, editing it in place (mode switch button).
+func (h *CommandHandler) editPrivateRanking(ctx context.Context, chatID int64, messageID int, subject *rankingSubject, lang i18n.Lang, system groups.RankingSystem) {
+	rankings, ok := h.readPrivateRankings(ctx, chatID, subject, lang)
+	if !ok {
+		return
+	}
+	_, blocks := h.privateRankingView(ctx, subject, lang, rankings, &system)
+	richHTML, fallback, ordered, markup := privateRankingMessage(lang, rankings, system, blocks)
+	h.editRankingRich(ctx, chatID, messageID, richHTML, fallback, ordered, markup)
+}
+
+func (h *CommandHandler) readPrivateRankings(ctx context.Context, chatID int64, subject *rankingSubject, lang i18n.Lang) (ranking.UserMonthlyRankings, bool) {
 	readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	rankings, err := h.rankingService.ListUserMonthlyRankings(readCtx, subject.userID)
 	cancel()
@@ -281,33 +320,97 @@ func (h *CommandHandler) handlePrivateRanking(ctx context.Context, chatID int64,
 		defer cancelSend()
 		h.logger.WarnContext(ctx, "failed to read private monthly ranking", "chat_id", chatID, "user_id", subject.userID, "error", err)
 		h.reply(sendCtx, chatID, i18n.T(lang, i18n.RankingErrorPrivate), nil)
-		return
+		return rankings, false
 	}
-	avatar := awaitAvatar(avatarCh)
-	blocks := map[groups.RankingSystem]*statsBlock{}
-	var ordered []*statsBlock
-	fallback := RenderUserMonthlyRankingsLang(lang, rankings)
+	return rankings, true
+}
+
+// privateRankingView picks the system to show and builds its statistics
+// block. With forced == nil both systems' game counts are read to pick the
+// default; only the shown system's card is built, and its file_id cache
+// makes switching back upload-free.
+func (h *CommandHandler) privateRankingView(ctx context.Context, subject *rankingSubject, lang i18n.Lang,
+	rankings ranking.UserMonthlyRankings, forced *groups.RankingSystem) (groups.RankingSystem, map[groups.RankingSystem]*statsBlock) {
+	sections := map[groups.RankingSystem]*ranking.UserMonthlyRankingSection{}
 	for _, sec := range []*ranking.UserMonthlyRankingSection{rankings.Updated, rankings.Legacy} {
-		if sec == nil || len(sec.Entries) == 0 {
-			continue
+		if sec != nil && len(sec.Entries) > 0 {
+			sections[sec.System] = sec
 		}
-		statsCtx, cancelStats := context.WithTimeout(ctx, 10*time.Second)
-		stats, statsErr := h.rankingService.ReadMonthlyPlayerStats(statsCtx, 0, subject.userID, sec.System)
-		cancelStats()
-		if statsErr != nil {
-			h.logger.WarnContext(ctx, "failed to read monthly stats", "user_id", subject.userID, "error", statsErr)
-			continue
+	}
+	stats := map[groups.RankingSystem]ranking.MonthlyPlayerStats{}
+	readStats := func(system groups.RankingSystem) {
+		statsCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		got, err := h.rankingService.ReadMonthlyPlayerStats(statsCtx, 0, subject.userID, system)
+		cancel()
+		if err != nil {
+			h.logger.WarnContext(ctx, "failed to read monthly stats", "user_id", subject.userID, "error", err)
+			return
 		}
+		stats[system] = got
+	}
+	system := groups.Updated
+	if forced != nil {
+		system = *forced
+		if _, ok := sections[system]; ok {
+			readStats(system)
+		}
+	} else {
+		for sys := range sections {
+			readStats(sys)
+		}
+		system = defaultRankingSystem(sections, stats)
+	}
+	blocks := map[groups.RankingSystem]*statsBlock{}
+	sec, hasSection := sections[system]
+	got, hasStats := stats[system]
+	if hasSection && hasStats {
 		subtitle := i18n.T(lang, i18n.CardAllGroups)
 		if month := localizedMonthName(lang, rankings.MonthName, rankings.MonthStart); month != "" {
 			subtitle = month + " · " + subtitle
 		}
-		block := buildStatsBlock("stats"+strconv.Itoa(len(ordered)+1), lang, subject, subtitle, stats, avatar)
-		blocks[sec.System] = block
-		ordered = append(ordered, block)
-		fallback += "\n\n" + block.text()
+		avatar := awaitAvatar(h.fetchAvatarAsync(ctx, subject.userID))
+		// Card points = the table total, imports included.
+		blocks[system] = buildStatsBlock("stats", lang, subject, subtitle, got, sec.TotalScore, avatar)
 	}
-	h.sendRankingRich(ctx, chatID, rankingRichBody(lang, rankings, blocks), fallback, ordered)
+	return system, blocks
+}
+
+// defaultRankingSystem is the system the player played more this month;
+// ties (including no games at all, e.g. import-only) go to Colocação,
+// then to whichever system has points.
+func defaultRankingSystem(sections map[groups.RankingSystem]*ranking.UserMonthlyRankingSection,
+	stats map[groups.RankingSystem]ranking.MonthlyPlayerStats) groups.RankingSystem {
+	_, hasUpdated := sections[groups.Updated]
+	_, hasLegacy := sections[groups.Legacy]
+	switch {
+	case hasUpdated && hasLegacy:
+		if stats[groups.Legacy].Games > stats[groups.Updated].Games {
+			return groups.Legacy
+		}
+		return groups.Updated
+	case hasLegacy:
+		return groups.Legacy
+	default:
+		return groups.Updated
+	}
+}
+
+// privateRankingMessage assembles the rich body, plain-text fallback, card
+// blocks and mode-switch buttons for one system of the private ranking.
+func privateRankingMessage(lang i18n.Lang, rankings ranking.UserMonthlyRankings, system groups.RankingSystem,
+	blocks map[groups.RankingSystem]*statsBlock) (string, string, []*statsBlock, *telego.InlineKeyboardMarkup) {
+	fallback := RenderUserMonthlyRankingsLangMode(lang, rankings, system)
+	var ordered []*statsBlock
+	if b := blocks[system]; b != nil {
+		ordered = append(ordered, b)
+		fallback += "\n\n" + b.text()
+	}
+	var markup *telego.InlineKeyboardMarkup
+	if rankings.Updated != nil && len(rankings.Updated.Entries) > 0 &&
+		rankings.Legacy != nil && len(rankings.Legacy.Entries) > 0 {
+		markup = rankingModeButtons(lang, system)
+	}
+	return rankingRichBody(lang, rankings, system, blocks), fallback, ordered, markup
 }
 
 func (h *CommandHandler) gameMarkup(lang i18n.Lang, view game.PublicGameView) *telego.InlineKeyboardMarkup {

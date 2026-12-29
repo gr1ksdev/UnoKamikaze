@@ -16,12 +16,30 @@ import (
 //go:embed start/thumb.jpg.b64
 var startThumbB64 string
 
-var StartThumb = decodeStartThumb()
+var StartThumb = decodeB64("start thumb", startThumbB64)
 
-func decodeStartThumb() []byte {
-	raw, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(startThumbB64, "\n", ""))
+// StatsCardPlacementPlate and StatsCardVictoryPlate are the blank
+// template cards Gabriel supplied on 2026-12-29 (1280x367 JPEG each,
+// cropped from his 1648x944 reference): felt, decorative corner cards,
+// empty stat boxes with icons, avatar ring and the Portuguese mode
+// badge. Text, numbers and photo are drawn in code per player at the
+// coordinates he supplied, so labels follow the user's language; for
+// non-Portuguese players the badge is covered and redrawn translated.
+// Stored base64 like the thumb.
+//
+//go:embed statscard/placement.jpg.b64
+var statsCardPlacementB64 string
+
+//go:embed statscard/victory.jpg.b64
+var statsCardVictoryB64 string
+
+var StatsCardPlacementPlate = decodeB64("stats card placement plate", statsCardPlacementB64)
+var StatsCardVictoryPlate = decodeB64("stats card victory plate", statsCardVictoryB64)
+
+func decodeB64(name, encoded string) []byte {
+	raw, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(encoded, "\n", ""))
 	if err != nil {
-		panic("assets: invalid start thumb: " + err.Error())
+		panic("assets: invalid " + name + ": " + err.Error())
 	}
 	return raw
 }

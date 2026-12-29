@@ -12,9 +12,10 @@ import (
 
 func sampleCard() RankingCardData {
 	return RankingCardData{
-		Name:     "Senzu",
-		Subtitle: "🥈 2º lugar · Grupo: Amigos do Uno",
-		Badge:    "Ranking · Colocação",
+		Name:            "Senzu",
+		Subtitle:        "🥈 2º lugar · Grupo: Amigos do Uno",
+		Badge:           "Ranking · Colocação",
+		BadgeInTemplate: true,
 		Stats: [7]RankingStat{
 			{Icon: "⭐", Value: "128,4", Label: "Pontos no mês"},
 			{Icon: "🎮", Value: "47", Label: "Partidas"},
@@ -39,6 +40,11 @@ func TestRankingCardTokenChangesWithVisualData(t *testing.T) {
 		t.Fatal("token must change when a value changes")
 	}
 	changed = base
+	changed.Victory = true
+	if RankingCardToken(changed) == token {
+		t.Fatal("token must change when the template plate changes")
+	}
+	changed = base
 	changed.Avatar = []byte("photo")
 	if RankingCardToken(changed) == token {
 		t.Fatal("token must change when the avatar changes")
@@ -59,8 +65,16 @@ func TestRenderRankingCard(t *testing.T) {
 	if img.Bounds().Dx() != outputWidth || img.Bounds().Dy() != outputHeight {
 		t.Fatalf("unexpected size: %v", img.Bounds())
 	}
+	// Gabriel's blank template is the plate: red card top-left,
+	// blue card on the right edge.
+	if r, g, _, _ := img.At(30, 60).RGBA(); r>>8 < 150 || g>>8 > 110 {
+		t.Fatalf("top-left corner card not red: %d %d", r>>8, g>>8)
+	}
+	if r, _, b, _ := img.At(outputWidth-90, 190).RGBA(); b>>8 < 120 || r>>8 > 110 {
+		t.Fatalf("right corner card not blue: %d %d", r>>8, b>>8)
+	}
 	// The table is green: centre pixel must be green-dominant.
-	r, g, b, _ := img.At(outputWidth/2, 320).RGBA()
+	r, g, b, _ := img.At(900, 187).RGBA()
 	if g>>8 < 40 || g <= r || g <= b {
 		t.Fatalf("centre pixel not green: %d %d %d", r>>8, g>>8, b>>8)
 	}
@@ -92,5 +106,25 @@ func BenchmarkRenderRankingCard(b *testing.B) {
 		if _, err := RenderRankingCard(card); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// The Vitória plate renders, and a translated badge is covered and
+// redrawn instead of leaving the Portuguese badge printed on the plate.
+func TestRenderRankingCardVictoryTranslatedBadge(t *testing.T) {
+	card := sampleCard()
+	card.Victory = true
+	card.Badge = "Рейтинг · Победы"
+	card.BadgeInTemplate = false
+	data, err := RenderRankingCard(card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Bounds().Dx() != outputWidth || img.Bounds().Dy() != outputHeight {
+		t.Fatalf("unexpected size: %v", img.Bounds())
 	}
 }

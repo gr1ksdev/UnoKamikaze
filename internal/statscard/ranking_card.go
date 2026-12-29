@@ -7,12 +7,18 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/jpeg"
 	"math"
 	"strings"
+	"sync"
+
+	"github.com/gr1ksdev/UnoKamikaze/assets"
 )
 
-// RankingStat is one box of the card: icon, big value, small label.
+// RankingStat is one box of the card: big value and small label. The
+// icon is already printed on Gabriel's template plate; Icon is kept
+// only so the token changes if the caller changes the stat set.
 // Values and labels arrive formatted/localized by the caller.
 type RankingStat struct {
 	Icon  string
@@ -25,8 +31,15 @@ type RankingCardData struct {
 	Name     string
 	Subtitle string // e.g. "🥈 2º lugar · Grupo: Amigos do Uno"
 	Badge    string // e.g. "Ranking · Colocação"
-	Avatar   []byte
-	Stats    [7]RankingStat
+	// Victory selects the Vitória template plate; false is Colocação.
+	Victory bool
+	// BadgeInTemplate is true when Badge is exactly the Portuguese
+	// badge already printed on the plate, so it is left untouched.
+	// Otherwise the printed badge is covered and Badge is redrawn
+	// translated, so foreign players never see Portuguese.
+	BadgeInTemplate bool
+	Avatar          []byte
+	Stats           [7]RankingStat
 }
 
 // RankingCardToken identifies the visual content of a card, so callers can
@@ -38,6 +51,7 @@ func RankingCardToken(d RankingCardData) string {
 	write(d.Name)
 	write(d.Subtitle)
 	write(d.Badge)
+	write(fmt.Sprint(d.Victory, d.BadgeInTemplate))
 	for _, st := range d.Stats {
 		write(st.Icon)
 		write(st.Value)
@@ -48,73 +62,69 @@ func RankingCardToken(d RankingCardData) string {
 }
 
 var (
-	cardGreenDark  = color.RGBA{R: 4, G: 64, B: 32, A: 255}
-	cardGreenLight = color.RGBA{R: 10, G: 105, B: 52, A: 255}
-	cardBoxFill    = color.RGBA{R: 16, G: 42, B: 30, A: 255}
-	cardBoxBorder  = color.RGBA{R: 52, G: 120, B: 80, A: 255}
-	cardMuted      = color.RGBA{R: 205, G: 220, B: 210, A: 255}
-	cardYellow     = color.RGBA{R: 250, G: 204, B: 21, A: 255}
+	cardGreenDark = color.RGBA{R: 4, G: 64, B: 32, A: 255}
+	cardBoxBorder = color.RGBA{R: 92, G: 190, B: 110, A: 255}
+	cardBadgeFill = color.RGBA{R: 5, G: 52, B: 26, A: 255}
+	cardMuted     = color.RGBA{R: 220, G: 232, B: 222, A: 255}
+	cardYellow    = color.RGBA{R: 250, G: 204, B: 21, A: 255}
 )
 
-// RenderRankingCard draws the card in the approved green-table style and
-// returns JPEG bytes (1280x720).
+// Template geometry: Gabriel's reference is 1648x472 per card, with
+// coordinates at the centre of each fill area. Everything drawn here
+// scales proportionally from that reference.
+const (
+	refWidth  = 1648.0
+	refHeight = 472.0
+)
+
+func refX(x float64) int { return int(x * outputWidth / refWidth) }
+func refY(y float64) int { return int(y * outputHeight / refHeight) }
+
+// statCentresX are the box centres from Gabriel's coordinate table.
+var statCentresX = [7]float64{162, 394, 610, 828, 1052, 1274, 1496}
+
+// RenderRankingCard draws the player's data over Gabriel's blank
+// template plate and returns JPEG bytes (1280x367).
 func RenderRankingCard(d RankingCardData) ([]byte, error) {
 	canvas := canvasPool.Get().(*image.RGBA)
 	defer canvasPool.Put(canvas)
 
-	// Table-green gradient, darker at the edges.
-	for y := 0; y < outputHeight; y++ {
-		for x := 0; x < outputWidth; x++ {
-			fx := math.Abs(float64(x)/outputWidth-0.5) * 2
-			fy := math.Abs(float64(y)/outputHeight-0.5) * 2
-			t := 1 - math.Max(fx, fy)*0.75
-			canvas.SetRGBA(x, y, blend(cardGreenDark, cardGreenLight, t))
-		}
-	}
-	// Decorative corner cards, like the reference.
-	drawCornerCard(canvas, -70, -40, 190, 270, -0.5, color.RGBA{R: 220, G: 38, B: 38, A: 255})
-	drawCornerCard(canvas, outputWidth-40, 180, 150, 220, 0.45, color.RGBA{R: 37, G: 99, B: 235, A: 255})
-	drawCornerCard(canvas, outputWidth+10, 230, 150, 220, 0.45, color.RGBA{R: 250, G: 204, B: 21, A: 255})
+	draw.Draw(canvas, canvas.Bounds(), plateImage(d.Victory), image.Point{}, draw.Src)
 
-	// Avatar with the red/yellow ring.
-	circle := image.Rect(70, 60, 300, 290)
-	drawRing(canvas, circle)
-	inner := image.Rect(circle.Min.X+10, circle.Min.Y+10, circle.Max.X-10, circle.Max.Y-10)
-	if len(d.Avatar) == 0 || drawAvatarCircle(canvas, inner, d.Avatar) != nil {
-		drawInitialsAvatar(canvas, inner, d.Name)
+	// Photo in the template ring (centre 253,145). Without a photo
+	// the template's silhouette stays; initials would cover his art.
+	photoR := refX(101)
+	photo := image.Rect(refX(253)-photoR, refY(145)-photoR, refX(253)+photoR, refY(145)+photoR)
+	if len(d.Avatar) > 0 {
+		_ = drawAvatarCircle(canvas, photo, d.Avatar)
 	}
 
-	// Name and subtitle.
-	nameBox := image.Rect(345, 78, 900, 165)
-	drawRichLeft(canvas, nameBox, fitRich(d.Name, 64, nameBox.Dx()), 64, textColor)
-	subBox := image.Rect(345, 175, 1180, 235)
-	drawRichLeft(canvas, subBox, fitRich(d.Subtitle, 34, subBox.Dx()), 34, cardMuted)
+	// Name pill (centre 670,119) and position/group pill (637,208).
+	nameBox := image.Rect(refX(415), refY(82), refX(1025), refY(156))
+	drawRichLeft(canvas, nameBox, fitRich(d.Name, 46, nameBox.Dx()), 46, textColor)
+	// The template subtitle pill is too short for "2º lugar · Grupo:
+	// ..." in any language, so it is widened in the same style.
+	subPill := image.Rect(refX(462), refY(175), refX(1182), refY(241))
+	fillRounded(canvas, subPill, subPill.Dy()/2, cardBadgeFill)
+	strokeRounded(canvas, subPill, subPill.Dy()/2, cardBoxBorder, 2)
+	subBox := image.Rect(refX(500), refY(178), refX(1150), refY(238))
+	subSize := 27.0
+	for subSize > 19 && measureRich(d.Subtitle, subSize) > float64(subBox.Dx()) {
+		subSize -= 2
+	}
+	drawRichLeft(canvas, subBox, fitRich(d.Subtitle, subSize, subBox.Dx()), subSize, cardMuted)
 
-	// Mode badge, top right.
-	badgeW := int(measureRich(d.Badge, 32)) + 56
-	badge := image.Rect(outputWidth-50-badgeW, 55, outputWidth-50, 125)
-	fillRounded(canvas, badge, 35, color.RGBA{R: 8, G: 48, B: 28, A: 255})
-	strokeRounded(canvas, badge, 35, cardBoxBorder, 2)
-	drawRichColor(canvas, badge, d.Badge, 32, cardYellow)
-
-	// Divider.
-	for x := 60; x < outputWidth-60; x++ {
-		for y := 330; y < 333; y++ {
-			canvas.SetRGBA(x, y, cardBoxBorder)
-		}
+	if !d.BadgeInTemplate {
+		drawBadge(canvas, d.Badge)
 	}
 
-	// Seven stat boxes.
-	const margin, gap, top, boxH = 45, 14, 365, 300
-	boxW := (outputWidth - 2*margin - 6*gap) / 7
+	// Values at Gabriel's centres (Y=390), labels below inside the
+	// boxes, with bottom margin so they never clip.
 	for i, st := range d.Stats {
-		x := margin + i*(boxW+gap)
-		box := image.Rect(x, top, x+boxW, top+boxH)
-		fillRounded(canvas, box, 26, cardBoxFill)
-		strokeRounded(canvas, box, 26, cardBoxBorder, 2)
-		drawRich(canvas, image.Rect(x, top+18, x+boxW, top+92), st.Icon, 54)
-		drawValue(canvas, image.Rect(x+4, top+105, x+boxW-4, top+185), st.Value)
-		drawLabel(canvas, image.Rect(x+6, top+195, x+boxW-6, top+boxH-12), st.Label)
+		cx := refX(statCentresX[i])
+		half := refX(100)
+		drawValue(canvas, image.Rect(cx-half, refY(338), cx+half, refY(394)), st.Value)
+		drawLabel(canvas, image.Rect(cx-half, refY(390), cx+half, refY(442)), st.Label)
 	}
 
 	var out bytes.Buffer
@@ -124,27 +134,56 @@ func RenderRankingCard(d RankingCardData) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// drawBadge covers the Portuguese badge printed on the plate and
+// redraws it translated, same pill shape: white "Ranking ·" and the
+// mode name in yellow, like the template.
+func drawBadge(canvas *image.RGBA, badge string) {
+	pill := image.Rect(refX(1206), refY(33), refX(1600), refY(107))
+	fillRounded(canvas, pill, pill.Dy()/2, cardBadgeFill)
+	strokeRounded(canvas, pill, pill.Dy()/2, cardBoxBorder, 2)
+
+	const size = 30.0
+	head, tail := badge, ""
+	if i := strings.LastIndex(badge, "·"); i >= 0 {
+		head, tail = badge[:i+len("·")], strings.TrimSpace(badge[i+len("·"):])
+	}
+	total := measureRich(head, size)
+	if tail != "" {
+		total += measureRich(" "+tail, size)
+	}
+	if total > float64(pill.Dx()-24) {
+		drawRichColor(canvas, pill, fitRich(badge, size, pill.Dx()-24), size, textColor)
+		return
+	}
+	x := float64(pill.Min.X) + float64(pill.Dx())/2 - total/2
+	baseline := float64(pill.Min.Y) + float64(pill.Dy()+int(size))/2
+	drawRichAt(canvas, x, baseline, head, size, textColor)
+	if tail != "" {
+		drawRichAt(canvas, x+measureRich(head, size), baseline, " "+tail, size, cardYellow)
+	}
+}
+
 // drawValue shrinks the big number until it fits the box; points are
 // never truncated.
 func drawValue(canvas *image.RGBA, box image.Rectangle, value string) {
-	for _, size := range []float64{52, 46, 40, 34, 28} {
+	for _, size := range []float64{38, 34, 30, 26, 22} {
 		if measureRich(value, size) <= float64(box.Dx()) {
 			drawRich(canvas, box, value, size)
 			return
 		}
 	}
-	drawRich(canvas, box, fitRich(value, 28, box.Dx()), 28)
+	drawRich(canvas, box, fitRich(value, 22, box.Dx()), 22)
 }
 
 // drawLabel wraps the label into up to two centred lines, shrinking the
 // font until it fits the box (Russian labels are the long ones).
 func drawLabel(canvas *image.RGBA, box image.Rectangle, label string) {
-	for _, size := range []float64{27, 24, 21, 18} {
+	for _, size := range []float64{17, 15, 13} {
 		lines := wrapLabel(label, size, box.Dx())
 		if lines == nil {
 			continue
 		}
-		lineH := int(size) + 8
+		lineH := int(size) + 2
 		y := box.Min.Y + (box.Dy()-lineH*len(lines))/2
 		for _, line := range lines {
 			drawRichColor(canvas, image.Rect(box.Min.X, y, box.Max.X, y+lineH), line, size, cardMuted)
@@ -152,7 +191,7 @@ func drawLabel(canvas *image.RGBA, box image.Rectangle, label string) {
 		}
 		return
 	}
-	drawRichColor(canvas, box, fitRich(label, 18, box.Dx()), 18, cardMuted)
+	drawRichColor(canvas, box, fitRich(label, 13, box.Dx()), 13, cardMuted)
 }
 
 func wrapLabel(label string, size float64, maxWidth int) []string {
@@ -215,49 +254,29 @@ func strokeRounded(canvas *image.RGBA, r image.Rectangle, radius int, col color.
 	}
 }
 
-// drawRing paints the avatar ring: yellow on the left, red on the right,
-// like the reference.
-func drawRing(canvas *image.RGBA, circle image.Rectangle) {
-	cx := float64(circle.Min.X+circle.Max.X) / 2
-	cy := float64(circle.Min.Y+circle.Max.Y) / 2
-	radius := float64(circle.Dx()) / 2
-	red := color.RGBA{R: 239, G: 68, B: 68, A: 255}
-	for y := circle.Min.Y; y < circle.Max.Y; y++ {
-		for x := circle.Min.X; x < circle.Max.X; x++ {
-			d := math.Hypot(float64(x)+0.5-cx, float64(y)+0.5-cy)
-			if d > radius || d < radius-11 {
-				continue
-			}
-			t := (float64(x) - float64(circle.Min.X)) / float64(circle.Dx())
-			a := math.Max(0, math.Min(1, radius-d))
-			canvas.SetRGBA(x, y, blend(canvas.RGBAAt(x, y), blend(cardYellow, red, t), a))
-		}
-	}
-}
+var (
+	plateOnce      sync.Once
+	placementPlate image.Image
+	victoryPlate   image.Image
+)
 
-// drawCornerCard paints one tilted decorative card with a white border.
-func drawCornerCard(canvas *image.RGBA, cx, cy, w, h int, angle float64, col color.RGBA) {
-	cos, sin := math.Cos(angle), math.Sin(angle)
-	extent := int(math.Hypot(float64(w), float64(h))/2) + 2
-	white := color.RGBA{R: 245, G: 245, B: 245, A: 255}
-	for y := cy - extent; y < cy+extent; y++ {
-		if y < 0 || y >= outputHeight {
-			continue
-		}
-		for x := cx - extent; x < cx+extent; x++ {
-			if x < 0 || x >= outputWidth {
-				continue
+// plateImage decodes the embedded template plates once.
+func plateImage(victory bool) image.Image {
+	plateOnce.Do(func() {
+		decode := func(raw []byte) image.Image {
+			img, _, err := image.Decode(bytes.NewReader(raw))
+			if err != nil {
+				// The plates are embedded and tested; a decode failure
+				// means a broken build, so fall back to table green.
+				return &image.Uniform{C: cardGreenDark}
 			}
-			dx, dy := float64(x-cx), float64(y-cy)
-			lx := dx*cos + dy*sin
-			ly := -dx*sin + dy*cos
-			ax, ay := math.Abs(lx), math.Abs(ly)
-			switch {
-			case ax <= float64(w)/2-9 && ay <= float64(h)/2-9:
-				canvas.SetRGBA(x, y, col)
-			case ax <= float64(w)/2 && ay <= float64(h)/2:
-				canvas.SetRGBA(x, y, white)
-			}
+			return img
 		}
+		placementPlate = decode(assets.StatsCardPlacementPlate)
+		victoryPlate = decode(assets.StatsCardVictoryPlate)
+	})
+	if victory {
+		return victoryPlate
 	}
+	return placementPlate
 }

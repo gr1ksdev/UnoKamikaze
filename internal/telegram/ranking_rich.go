@@ -63,27 +63,21 @@ func rankingRichSection(lang i18n.Lang, sec *ranking.UserMonthlyRankingSection, 
 	return text.String()
 }
 
-// rankingRichBody renders the private ranking: title, one section per
-// system, each followed by its folded statistics block when present.
-func rankingRichBody(lang i18n.Lang, rankings ranking.UserMonthlyRankings, blocks map[groups.RankingSystem]*statsBlock) string {
+// rankingRichBody renders the private ranking for ONE system: title, that
+// system's section and its folded statistics block. The other system is
+// one button tap away, editing the same message.
+func rankingRichBody(lang i18n.Lang, rankings ranking.UserMonthlyRankings, system groups.RankingSystem, blocks map[groups.RankingSystem]*statsBlock) string {
 	title := rankingRichTitle(lang, rankings)
-	hasUpdated := rankings.Updated != nil && len(rankings.Updated.Entries) > 0
-	hasLegacy := rankings.Legacy != nil && len(rankings.Legacy.Entries) > 0
-	if !hasUpdated && !hasLegacy {
+	sec, header := rankings.Updated, i18n.T(lang, i18n.RankingPlacement)
+	if system == groups.Legacy {
+		sec, header = rankings.Legacy, i18n.T(lang, i18n.RankingVictory)
+	}
+	if sec == nil || len(sec.Entries) == 0 {
 		return title + "<hr/><p>" + html.EscapeString(i18n.T(lang, i18n.RankingEmptyPrivate)) + "</p>"
 	}
-	current := title + "<hr/>"
-	if hasUpdated {
-		current += rankingRichSection(lang, rankings.Updated, i18n.T(lang, i18n.RankingPlacement), rankingRichLimit)
-		if b := blocks[groups.Updated]; b != nil {
-			current += b.html()
-		}
-	}
-	if hasLegacy {
-		current += rankingRichSection(lang, rankings.Legacy, i18n.T(lang, i18n.RankingVictory), rankingRichLimit)
-		if b := blocks[groups.Legacy]; b != nil {
-			current += b.html()
-		}
+	current := title + "<hr/>" + rankingRichSection(lang, sec, header, rankingRichLimit)
+	if b := blocks[system]; b != nil {
+		current += b.html()
 	}
 	return current
 }

@@ -18,6 +18,7 @@ import (
 )
 
 type CallbackHandler struct {
+	cmd            *CommandHandler
 	bot            BotAPI
 	service        *game.Service
 	renderer       *Renderer
@@ -93,6 +94,8 @@ func (h *CallbackHandler) HandleCallback(ctx context.Context, cq *telego.Callbac
 	switch {
 	case strings.HasPrefix(data, "menu_"):
 		h.handleMenuCallback(ctx, cq, strings.TrimPrefix(data, "menu_"))
+	case strings.HasPrefix(data, "rank_"):
+		h.handleRankingModeCallback(ctx, cq, strings.TrimPrefix(data, "rank_"))
 	case strings.HasPrefix(data, "lang_"):
 		h.handleLanguageCallback(ctx, cq, strings.TrimPrefix(data, "lang_"))
 	case strings.HasPrefix(data, "start_"):

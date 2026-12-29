@@ -2,8 +2,10 @@
 // /ranking, in the green-table style Gabriel approved on 2026-12-29.
 // It has no Telegram or SQL dependency: callers supply localized labels,
 // formatted values and an optional avatar image and receive JPEG bytes.
-// The reference image is never shipped: every card is drawn in code with
-// the player's real data, so labels follow the user's language.
+// The background plate is the blank template card Gabriel supplied
+// (one per ranking mode); text, numbers and photo are drawn in code at
+// his coordinates with the player's real data, so labels follow the
+// user's language.
 package statscard
 
 import (
@@ -26,16 +28,17 @@ import (
 	"golang.org/x/image/font/opentype"
 )
 
-// Card size: 16:9, shown small in chat; a smaller JPEG keeps the Telegram
-// upload in the few-hundred-ms range.
+// Card size follows Gabriel's template reference (1648x472 per card),
+// scaled to 1280 wide; shown small in chat, a smaller JPEG keeps the
+// Telegram upload in the few-hundred-ms range.
 const (
 	outputWidth   = 1280
-	outputHeight  = 720
+	outputHeight  = 367
 	outputQuality = 85
 
 	// TemplateVersion changes whenever the drawing code or output size
 	// changes, so cached file_ids from an older build are not reused.
-	TemplateVersion = "ranking-card-v1"
+	TemplateVersion = "ranking-card-v3-template"
 )
 
 var (

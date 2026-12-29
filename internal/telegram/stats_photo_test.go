@@ -133,7 +133,7 @@ func TestRankingRichFailureFallsBackWithStatsText(t *testing.T) {
 		t.Fatalf("expected one text fallback: %+v", api.SentMessages)
 	}
 	text := api.SentMessages[0].Text
-	for _, want := range []string{"🥇 Freddy", "📊 Minhas estatísticas", "Pontos no mês", "128,4", "Partidas", "47"} {
+	for _, want := range []string{"🥇 Freddy", "📊 Minhas estatísticas", "Pontos no mês", "44,0", "Partidas", "47"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("fallback missing %q: %s", want, text)
 		}
@@ -143,7 +143,7 @@ func TestRankingRichFailureFallsBackWithStatsText(t *testing.T) {
 func TestRankingStatItemsBothModes(t *testing.T) {
 	stats := sampleMonthlyStats()
 	stats.System = groups.Updated
-	items := rankingStatItems(i18n.PT, stats)
+	items := rankingStatItems(i18n.PT, stats, stats.Score)
 	want := []string{"128,4", "47", "18", "2,7", "2,3", "5", "4x"}
 	for i, w := range want {
 		if items[i].Value != w {
@@ -153,7 +153,7 @@ func TestRankingStatItemsBothModes(t *testing.T) {
 	stats.System = groups.Legacy
 	stats.Score = 3500
 	stats.LastPlaces = 12
-	items = rankingStatItems(i18n.PT, stats)
+	items = rankingStatItems(i18n.PT, stats, stats.Score)
 	want = []string{"35", "47", "18", "74%", "9", "5", "12x"}
 	for i, w := range want {
 		if items[i].Value != w {
@@ -161,7 +161,7 @@ func TestRankingStatItemsBothModes(t *testing.T) {
 		}
 	}
 	// Zero games never divide by zero or invent numbers.
-	items = rankingStatItems(i18n.EN, ranking.MonthlyPlayerStats{System: groups.Updated})
+	items = rankingStatItems(i18n.EN, ranking.MonthlyPlayerStats{System: groups.Updated}, 0)
 	if items[3].Value != "0.0" || items[4].Value != "0.0" {
 		t.Errorf("empty stats boxes: %+v", items)
 	}
