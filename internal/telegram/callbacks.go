@@ -12,7 +12,6 @@ import (
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
-	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/rankingimport"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/mymmrac/telego"
@@ -36,9 +35,6 @@ type CallbackHandler struct {
 	botUsername    string
 	languages      LanguageStore
 	langCache      *sync.Map
-	// startSender re-sends the private /start after a language change;
-	// wired to CommandHandler.sendStart in New.
-	startSender func(ctx context.Context, chatID int64, lang i18n.Lang)
 }
 
 func (h *CallbackHandler) SetGroupsService(s *groups.Service) {

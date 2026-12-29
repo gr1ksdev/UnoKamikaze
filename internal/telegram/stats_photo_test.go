@@ -14,6 +14,7 @@ import (
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 	"github.com/gr1ksdev/UnoKamikaze/internal/statscard"
 	"github.com/mymmrac/telego"
@@ -77,7 +78,7 @@ func TestStatsPrivateSendsPhotoToTheRequestingChat(t *testing.T) {
 	h.HandleMessage(t.Context(), &telego.Message{
 		MessageID: 777,
 		Chat:      telego.Chat{ID: 555, Type: "private"},
-		From:      &telego.User{ID: 42, FirstName: "Ana"},
+		From:      &telego.User{ID: 42, FirstName: "Ana", LanguageCode: "pt-br"},
 		Text:      "/stats",
 	})
 	if scope != 0 {
@@ -99,7 +100,7 @@ func TestStatsPrivateSendsPhotoToTheRequestingChat(t *testing.T) {
 	if len(api.DeletedMessages) != 1 || api.DeletedMessages[0].MessageID != 1 {
 		t.Fatalf("loading message not removed: %+v", api.DeletedMessages)
 	}
-	for _, want := range []string{"Suas estatísticas globais", "<blockquote>", "<b>Pontos:</b>", "7,00 pts", "Soma das partidas pontuadas em todos os grupos", "Não há posição global"} {
+	for _, want := range []string{"Suas estatísticas globais", "<blockquote>", "Pontos:", "7,00 pts", "Soma das partidas pontuadas em todos os grupos", "Não há posição global"} {
 		if !strings.Contains(api.SentPhotos[0].Caption, want) {
 			t.Fatalf("private caption missing %q: %s", want, api.SentPhotos[0].Caption)
 		}
@@ -118,11 +119,11 @@ func TestStatsPrivateFallbackShowsGlobalStats(t *testing.T) {
 	h.HandleMessage(t.Context(), &telego.Message{
 		MessageID: 778,
 		Chat:      telego.Chat{ID: 555, Type: "private"},
-		From:      &telego.User{ID: 42, FirstName: "Ana"},
+		From:      &telego.User{ID: 42, FirstName: "Ana", LanguageCode: "pt-br"},
 		Text:      "/stats",
 	})
 	fallback := api.SentMessages[len(api.SentMessages)-1].Text
-	for _, want := range []string{"Suas estatísticas globais", "<blockquote>", "<b>Partidas pontuadas:</b> 3", "<b>Vitórias:</b> 1", "<b>Pontos:</b>", "7,00 pts", "<b>Melhor colocação:</b> 1º", "<b>Colocação média:</b> 2.14", "Soma das partidas pontuadas em todos os grupos"} {
+	for _, want := range []string{"Suas estatísticas globais", "<blockquote>", "Partidas pontuadas: 3", "Vitórias: 1", "Pontos:", "7,00 pts", "Melhor colocação: 1º", "Colocação média: 2.14", "Soma das partidas pontuadas em todos os grupos"} {
 		if !strings.Contains(fallback, want) {
 			t.Fatalf("private fallback missing %q: %s", want, fallback)
 		}
@@ -136,7 +137,7 @@ func TestStatsPrivateWithoutHistorySaysNoGames(t *testing.T) {
 	})
 	h.HandleMessage(t.Context(), &telego.Message{
 		Chat: telego.Chat{ID: 555, Type: "private"},
-		From: &telego.User{ID: 42, FirstName: "Ana"},
+		From: &telego.User{ID: 42, FirstName: "Ana", LanguageCode: "pt-br"},
 		Text: "/stats",
 	})
 	if len(api.SentPhotos) != 1 {
@@ -158,7 +159,7 @@ func TestStatsWithoutHistorySendsCardWithoutNumbers(t *testing.T) {
 	})
 	h.HandleMessage(t.Context(), &telego.Message{
 		Chat: telego.Chat{ID: -900, Type: "group", Title: "Grupo"},
-		From: &telego.User{ID: 7, FirstName: "Novo"},
+		From: &telego.User{ID: 7, FirstName: "Novo", LanguageCode: "pt-br"},
 		Text: "/stats@unokamikaze",
 	})
 	if len(api.SentPhotos) != 1 {
@@ -179,7 +180,7 @@ func TestStatsFallsBackToTextWhenPhotoFails(t *testing.T) {
 	h.HandleMessage(t.Context(), &telego.Message{
 		MessageID: 888,
 		Chat:      telego.Chat{ID: -901, Type: "group", Title: "Grupo"},
-		From:      &telego.User{ID: 8, FirstName: "Ana"},
+		From:      &telego.User{ID: 8, FirstName: "Ana", LanguageCode: "pt-br"},
 		Text:      "/stats@unokamikaze",
 	})
 	if len(api.SentPhotos) != 1 {
@@ -211,7 +212,7 @@ func TestStatsUsesProfilePhotoWhenAvailable(t *testing.T) {
 	})
 	h.HandleMessage(t.Context(), &telego.Message{
 		Chat: telego.Chat{ID: -902, Type: "group", Title: "Grupo"},
-		From: &telego.User{ID: 9, FirstName: "Bob"},
+		From: &telego.User{ID: 9, FirstName: "Bob", LanguageCode: "pt-br"},
 		Text: "/stats@unokamikaze",
 	})
 	if len(api.SentPhotos) != 1 {
@@ -236,7 +237,7 @@ func TestStatsCacheReusesFileID(t *testing.T) {
 	}
 	msg := &telego.Message{
 		Chat: telego.Chat{ID: -910, Type: "group", Title: "Grupo"},
-		From: &telego.User{ID: 10, FirstName: "Ana"},
+		From: &telego.User{ID: 10, FirstName: "Ana", LanguageCode: "pt-br"},
 		Text: "/stats@unokamikaze",
 	}
 	h.HandleMessage(t.Context(), msg)
@@ -271,7 +272,7 @@ func TestStatsCacheInvalidatesOnDataChange(t *testing.T) {
 	}
 	msg := &telego.Message{
 		Chat: telego.Chat{ID: -911, Type: "group", Title: "Grupo"},
-		From: &telego.User{ID: 11, FirstName: "Ana"},
+		From: &telego.User{ID: 11, FirstName: "Ana", LanguageCode: "pt-br"},
 		Text: "/stats@unokamikaze",
 	}
 	h.HandleMessage(t.Context(), msg)
@@ -302,7 +303,7 @@ func TestStatsCacheKeepsCaptionFresh(t *testing.T) {
 	}
 	msg := &telego.Message{
 		Chat: telego.Chat{ID: -912, Type: "group", Title: "Grupo"},
-		From: &telego.User{ID: 12, FirstName: "Ana"},
+		From: &telego.User{ID: 12, FirstName: "Ana", LanguageCode: "pt-br"},
 		Text: "/stats@unokamikaze",
 	}
 	h.HandleMessage(t.Context(), msg)
@@ -330,7 +331,7 @@ func TestStatsCacheRetriesWithFreshRenderOnInvalidFileID(t *testing.T) {
 	}
 	msg := &telego.Message{
 		Chat: telego.Chat{ID: -913, Type: "group", Title: "Grupo"},
-		From: &telego.User{ID: 13, FirstName: "Ana"},
+		From: &telego.User{ID: 13, FirstName: "Ana", LanguageCode: "pt-br"},
 		Text: "/stats@unokamikaze",
 	}
 	h.HandleMessage(t.Context(), msg)
@@ -398,7 +399,7 @@ func TestStatsSendUsesFreshContext(t *testing.T) {
 	})
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	h.handleStats(canceled, -780, -780, 42, "Grupo", "Ana")
+	h.handleStats(canceled, -780, -780, 42, "Grupo", "Ana", i18n.PT)
 
 	if api.SendPhotoCtx == nil {
 		t.Fatal("sendPhoto received no context")

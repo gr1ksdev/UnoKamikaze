@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 	"github.com/mymmrac/telego"
 )
@@ -44,24 +45,26 @@ var rankingDraftSleep = func(ctx context.Context, d time.Duration) {
 	}
 }
 
-func rankingRichTitle(rankings ranking.UserMonthlyRankings) string {
+func rankingRichTitle(lang i18n.Lang, rankings ranking.UserMonthlyRankings) string {
 	var text strings.Builder
-	text.WriteString("<h2>🏆 Seus rankings</h2>")
-	if rankings.MonthName != "" {
-		fmt.Fprintf(&text, "<p>%s</p>", html.EscapeString(rankings.MonthName))
+	fmt.Fprintf(&text, "<h2>%s</h2>", html.EscapeString(i18n.T(lang, i18n.RankingYourTitle)))
+	if month := localizedMonthName(lang, rankings.MonthName, rankings.MonthStart); month != "" {
+		fmt.Fprintf(&text, "<p>%s</p>", html.EscapeString(month))
 	}
 	return text.String()
 }
 
-func rankingRichSection(sec *ranking.UserMonthlyRankingSection, header string, budget int) string {
+func rankingRichSection(lang i18n.Lang, sec *ranking.UserMonthlyRankingSection, header string, budget int) string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "<h3>%s</h3>", header)
-	text.WriteString(`<table bordered striped><tr><th>Grupo</th><th>Pontos</th></tr>`)
+	fmt.Fprintf(&text, `<table bordered striped><tr><th>%s</th><th>%s</th></tr>`,
+		html.EscapeString(i18n.T(lang, i18n.RankingGroupCol)),
+		html.EscapeString(i18n.T(lang, i18n.RankingPointsCol)))
 	shown := 0
 	for _, entry := range sec.Entries {
 		row := fmt.Sprintf("<tr><td>%s</td><td align=\"right\">%s</td></tr>",
-			rankingGroupName(entry.GroupName, entry.ChatID),
-			ranking.FormatScore(sec.System, entry.ScoreUnits))
+			rankingGroupNameLang(lang, entry.GroupName, entry.ChatID),
+			formatScoreLang(lang, sec.System, entry.ScoreUnits))
 		if shown > 0 && text.Len()+len(row) > budget {
 			break
 		}
@@ -69,37 +72,38 @@ func rankingRichSection(sec *ranking.UserMonthlyRankingSection, header string, b
 		shown++
 	}
 	if omitted := len(sec.Entries) - shown; omitted > 0 {
-		label := fmt.Sprintf("… e mais %d grupos", omitted)
+		label := i18n.T(lang, i18n.RankingMoreGroups, strconv.Itoa(omitted))
 		if omitted == 1 {
-			label = "… e mais 1 grupo"
+			label = i18n.T(lang, i18n.RankingMoreGroup)
 		}
 		fmt.Fprintf(&text, "<tr><td>%s</td><td></td></tr>", label)
 	}
-	fmt.Fprintf(&text, "<tr><td><b>Total</b></td><td align=\"right\"><b>%s</b></td></tr></table>",
-		ranking.FormatScore(sec.System, sec.TotalScore))
+	fmt.Fprintf(&text, "<tr><td><b>%s</b></td><td align=\"right\"><b>%s</b></td></tr></table>",
+		html.EscapeString(i18n.T(lang, i18n.RankingTotal)),
+		formatScoreLang(lang, sec.System, sec.TotalScore))
 	return text.String()
 }
 
 // rankingRichStages returns the progressive draft bodies and the final body:
 // title alone, title plus the first section, then everything.
-func rankingRichStages(rankings ranking.UserMonthlyRankings) []string {
-	title := rankingRichTitle(rankings)
+func rankingRichStages(lang i18n.Lang, rankings ranking.UserMonthlyRankings) []string {
+	title := rankingRichTitle(lang, rankings)
 	hasUpdated := rankings.Updated != nil && len(rankings.Updated.Entries) > 0
 	hasLegacy := rankings.Legacy != nil && len(rankings.Legacy.Entries) > 0
 	if !hasUpdated && !hasLegacy {
 		return []string{
 			title,
-			title + "<hr/><p>Você ainda não possui partidas pontuadas neste mês.</p>",
+			title + "<hr/><p>" + html.EscapeString(i18n.T(lang, i18n.RankingEmptyPrivate)) + "</p>",
 		}
 	}
 	stages := []string{title}
 	current := title + "<hr/>"
 	if hasUpdated {
-		current += rankingRichSection(rankings.Updated, "⚡ Colocação", rankingRichLimit)
+		current += rankingRichSection(lang, rankings.Updated, i18n.T(lang, i18n.RankingPlacement), rankingRichLimit)
 		stages = append(stages, current)
 	}
 	if hasLegacy {
-		current += rankingRichSection(rankings.Legacy, "🕹️ Vitória", rankingRichLimit)
+		current += rankingRichSection(lang, rankings.Legacy, i18n.T(lang, i18n.RankingVictory), rankingRichLimit)
 		stages = append(stages, current)
 	}
 	return stages
@@ -107,8 +111,8 @@ func rankingRichStages(rankings ranking.UserMonthlyRankings) []string {
 
 // sendPrivateRankingRich streams the draft stages and sends the final rich
 // message, falling back to the plain-text rendering when the final is refused.
-func (h *CommandHandler) sendPrivateRankingRich(ctx context.Context, chatID int64, rankings ranking.UserMonthlyRankings) {
-	stages := rankingRichStages(rankings)
+func (h *CommandHandler) sendPrivateRankingRich(ctx context.Context, chatID int64, lang i18n.Lang, rankings ranking.UserMonthlyRankings) {
+	stages := rankingRichStages(lang, rankings)
 	final := stages[len(stages)-1]
 	drafts := stages[:len(stages)-1]
 	draftID := int(rankingDraftSeq.Add(1))
@@ -143,7 +147,7 @@ func (h *CommandHandler) sendPrivateRankingRich(ctx context.Context, chatID int6
 		"chat_id", chatID, "error", err.Error())
 	fallbackCtx, cancelFallback := context.WithTimeout(ctx, rankingRichSendLimit)
 	defer cancelFallback()
-	h.reply(fallbackCtx, chatID, RenderUserMonthlyRankings(rankings), nil)
+	h.reply(fallbackCtx, chatID, RenderUserMonthlyRankingsLang(lang, rankings), nil)
 }
 
 // Group ranking (Opção 1, approved 2026-12-29): title plus a three-column
@@ -156,11 +160,14 @@ func (h *CommandHandler) sendPrivateRankingRich(ctx context.Context, chatID int6
 // the # and Pts columns always fit on a phone-width message.
 const rankingNameLimit = 18
 
-func groupRankingTitle(group ranking.GroupRanking) string {
-	if group.MonthName != "" {
-		return "🏆 Ranking de " + strings.ToLower(group.MonthName)
+func groupRankingTitle(lang i18n.Lang, group ranking.GroupRanking) string {
+	if month := localizedMonthName(lang, group.MonthName, group.MonthStart); month != "" {
+		if lang == i18n.PT || lang == i18n.ES {
+			month = strings.ToLower(month[:1]) + month[1:]
+		}
+		return i18n.T(lang, i18n.RankingMonthTitle, month)
 	}
-	return "🏆 Ranking do grupo"
+	return i18n.T(lang, i18n.RankingGroupTitle)
 }
 
 // rankingPositionLabel is the # column: medals for the podium, plain
@@ -193,31 +200,37 @@ func rankingDisplayName(name string, id int64) string {
 
 // rankingPoints formats the Pts column: one decimal place for Colocação
 // (rounded from the stored hundredths), plain integers for Vitória.
-func rankingPoints(system groups.RankingSystem, score ranking.Units) string {
+func rankingPoints(lang i18n.Lang, system groups.RankingSystem, score ranking.Units) string {
 	if system == groups.Legacy {
 		return strconv.FormatInt(int64(score)/100, 10)
 	}
 	tenths := (int64(score) + 5) / 10
-	return fmt.Sprintf("%d,%d", tenths/10, tenths%10)
+	sep := ","
+	if lang == i18n.EN {
+		sep = "."
+	}
+	return fmt.Sprintf("%d%s%d", tenths/10, sep, tenths%10)
 }
 
 // renderGroupRankingRich renders the approved table with every ranked
 // player that fits the rich size budget; the tail folds into a
 // "… e mais N jogadores" row, mirroring the plain-text rendering.
-func renderGroupRankingRich(group ranking.GroupRanking) string {
+func renderGroupRankingRich(lang i18n.Lang, group ranking.GroupRanking) string {
 	var text strings.Builder
-	fmt.Fprintf(&text, "<h2>%s</h2>", html.EscapeString(groupRankingTitle(group)))
+	fmt.Fprintf(&text, "<h2>%s</h2>", html.EscapeString(groupRankingTitle(lang, group)))
 	if group.Total == 0 {
-		text.WriteString("<p>Ainda não há partidas pontuadas neste mês.</p>")
+		fmt.Fprintf(&text, "<p>%s</p>", html.EscapeString(i18n.T(lang, i18n.RankingEmptyMonth)))
 		return text.String()
 	}
-	text.WriteString(`<table bordered striped><tr><th align="center">#</th><th>Jogador</th><th align="right">Pts</th></tr>`)
+	fmt.Fprintf(&text, `<table bordered striped><tr><th align="center">#</th><th>%s</th><th align="right">%s</th></tr>`,
+		html.EscapeString(i18n.T(lang, i18n.RankingPlayerCol)),
+		html.EscapeString(i18n.T(lang, i18n.RankingPtsCol)))
 	shown := 0
 	for i, entry := range group.Entries {
 		row := fmt.Sprintf("<tr><td align=\"center\">%s</td><td>%s</td><td align=\"right\"><b>%s</b></td></tr>",
 			rankingPositionLabel(i+1),
 			rankingDisplayName(entry.DisplayName, entry.UserID),
-			rankingPoints(group.System, entry.Score))
+			rankingPoints(lang, group.System, entry.Score))
 		if shown > 0 && text.Len()+len(row) > rankingRichLimit {
 			break
 		}
@@ -225,9 +238,9 @@ func renderGroupRankingRich(group ranking.GroupRanking) string {
 		shown++
 	}
 	if remaining := group.Total - int64(shown); remaining > 0 {
-		label := fmt.Sprintf("… e mais %d jogadores", remaining)
+		label := i18n.T(lang, i18n.RankingMorePlayers, strconv.FormatInt(remaining, 10))
 		if remaining == 1 {
-			label = "… e mais 1 jogador"
+			label = i18n.T(lang, i18n.RankingMorePlayer)
 		}
 		fmt.Fprintf(&text, "<tr><td></td><td>%s</td><td></td></tr>", label)
 	}
@@ -237,11 +250,11 @@ func renderGroupRankingRich(group ranking.GroupRanking) string {
 
 // sendGroupRankingRich sends the rich group table and falls back to the
 // plain-text rendering when the rich format is refused.
-func (h *CommandHandler) sendGroupRankingRich(ctx context.Context, chatID int64, group ranking.GroupRanking) {
+func (h *CommandHandler) sendGroupRankingRich(ctx context.Context, chatID int64, lang i18n.Lang, group ranking.GroupRanking) {
 	sendCtx, cancel := context.WithTimeout(ctx, rankingRichSendLimit)
 	_, err := h.bot.SendRichMessage(sendCtx, &telego.SendRichMessageParams{
 		ChatID:          telego.ChatID{ID: chatID},
-		RichMessage:     telego.InputRichMessage{HTML: renderGroupRankingRich(group)},
+		RichMessage:     telego.InputRichMessage{HTML: renderGroupRankingRich(lang, group)},
 		ReplyParameters: replyParameters(ctx),
 	})
 	cancel()
@@ -252,5 +265,5 @@ func (h *CommandHandler) sendGroupRankingRich(ctx context.Context, chatID int64,
 		"chat_id", chatID, "error", err.Error())
 	fallbackCtx, cancelFallback := context.WithTimeout(ctx, rankingRichSendLimit)
 	defer cancelFallback()
-	h.reply(fallbackCtx, chatID, RenderGroupRanking(group), nil)
+	h.reply(fallbackCtx, chatID, RenderGroupRankingLang(lang, group), nil)
 }

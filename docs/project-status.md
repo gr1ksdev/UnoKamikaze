@@ -14,10 +14,12 @@ resultados, caches com TTL, pool explícito, grito de UNO sem reação),
 logs de diagnóstico do inline, ranking de grupo em tabela rica
 (`/ranking` e fim de partida) e porta de entrada multilíngue: `/start`
 privado rico com foto e botões (ajuda, comandos, idioma — sem comando
-de idioma), textos de entrada em inglês/português/espanhol/russo pelo
-idioma do usuário (inglês é o padrão; escolha salva, migration 0019) e
-menus de comandos por idioma. Mensagens do jogo seguem em português
-(fase seguinte).
+de idioma; painéis ricos editam a própria mensagem), textos de entrada
+e `/ranking`/`/stats` em inglês/português/espanhol/russo pelo idioma do
+usuário (inglês é o padrão; detecção pelo Telegram a cada mensagem, só
+a escolha manual pelo botão é salva, migration 0019, com opção
+Automático para voltar à detecção) e menus de comandos por idioma.
+Mensagens do jogo seguem em português (fase seguinte).
 
 ---
 

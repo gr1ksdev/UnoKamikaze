@@ -9,6 +9,7 @@ import (
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 	"github.com/mymmrac/telego"
 )
@@ -36,7 +37,7 @@ func samplePrivateRankings() ranking.UserMonthlyRankings {
 }
 
 func TestRankingRichStages(t *testing.T) {
-	stages := rankingRichStages(samplePrivateRankings())
+	stages := rankingRichStages(i18n.PT, samplePrivateRankings())
 	if len(stages) != 3 {
 		t.Fatalf("stages = %d, want 3: %q", len(stages), stages)
 	}
@@ -62,7 +63,7 @@ func TestRankingRichEscapesGroupName(t *testing.T) {
 	rankings := samplePrivateRankings()
 	rankings.Updated.Entries[0].GroupName = `<b>hack</b>|x
 y`
-	final := rankingRichStages(rankings)[2]
+	final := rankingRichStages(i18n.PT, rankings)[2]
 	if strings.Contains(final, "<b>hack</b>") {
 		t.Fatalf("group name not escaped: %s", final)
 	}
@@ -85,7 +86,7 @@ func privateRankingBot(api *mockBotAPI) *Bot {
 func sendPrivateRanking(b *Bot) {
 	b.cmdHandler.HandleMessage(context.Background(), &telego.Message{
 		Chat: telego.Chat{ID: 777, Type: "private"},
-		From: &telego.User{ID: 777, FirstName: "Freddy"},
+		From: &telego.User{ID: 777, FirstName: "Freddy", LanguageCode: "pt-br"},
 		Text: "/ranking@unokamikaze",
 	})
 }
@@ -158,7 +159,7 @@ func sampleGroupRanking() ranking.GroupRanking {
 }
 
 func TestGroupRankingRichTable(t *testing.T) {
-	html := renderGroupRankingRich(sampleGroupRanking())
+	html := renderGroupRankingRich(i18n.PT, sampleGroupRanking())
 	for _, want := range []string{
 		"<h2>🏆 Ranking de dezembro</h2>",
 		`<th align="center">#</th><th>Jogador</th><th align="right">Pts</th>`,
@@ -182,11 +183,11 @@ func TestGroupRankingRichLegacyIntegersAndEmpty(t *testing.T) {
 	group := sampleGroupRanking()
 	group.System = groups.Legacy
 	group.Entries[0].Score = 3400
-	html := renderGroupRankingRich(group)
+	html := renderGroupRankingRich(i18n.PT, group)
 	if !strings.Contains(html, "<b>34</b>") || strings.Contains(html, "34,0") {
 		t.Fatalf("legacy points must be integers: %s", html)
 	}
-	empty := renderGroupRankingRich(ranking.GroupRanking{MonthName: "Dezembro"})
+	empty := renderGroupRankingRich(i18n.PT, ranking.GroupRanking{MonthName: "Dezembro"})
 	if !strings.Contains(empty, "🏆 Ranking de dezembro") ||
 		!strings.Contains(empty, "Ainda não há partidas pontuadas neste mês.") ||
 		strings.Contains(empty, "<table") {
@@ -202,7 +203,7 @@ func TestGroupRankingRichRemainingRow(t *testing.T) {
 			UserID: int64(i + 1), DisplayName: "JogadorComNomeLongo", Score: ranking.Units(2000 - i),
 		})
 	}
-	html := renderGroupRankingRich(group)
+	html := renderGroupRankingRich(i18n.PT, group)
 	if len(html) > rankingRichLimit+200 {
 		t.Fatalf("rich ranking over budget: %d bytes", len(html))
 	}
@@ -227,7 +228,7 @@ func TestGroupRankingCommandSendsRichTable(t *testing.T) {
 	b := groupRankingBot(api)
 	b.cmdHandler.HandleMessage(context.Background(), &telego.Message{
 		Chat: telego.Chat{ID: -100, Type: "supergroup"},
-		From: &telego.User{ID: 777, FirstName: "Freddy"},
+		From: &telego.User{ID: 777, FirstName: "Freddy", LanguageCode: "pt-br"},
 		Text: "/ranking@unokamikaze",
 	})
 	if len(api.SentRichMessages) != 1 || len(api.SentMessages) != 0 {
@@ -242,7 +243,7 @@ func TestGroupRankingRichFailureFallsBackToText(t *testing.T) {
 	api := newMockBotAPI()
 	api.SendRichMessageErr = errors.New("rich rejected")
 	b := groupRankingBot(api)
-	b.cmdHandler.handleRanking(context.Background(), -100)
+	b.cmdHandler.handleRanking(context.Background(), -100, i18n.PT)
 	if len(api.SentMessages) != 1 {
 		t.Fatalf("expected one text fallback: %+v", api.SentMessages)
 	}
@@ -271,7 +272,50 @@ func TestPostGameRankingIsSameRichTable(t *testing.T) {
 		t.Fatalf("expected rich ranking after match: %+v", api.SentRichMessages)
 	}
 	html := api.SentRichMessages[0].RichMessage.HTML
-	if html != renderGroupRankingRich(sampleGroupRanking()) {
+	if html != renderGroupRankingRich(i18n.PT, sampleGroupRanking()) {
 		t.Fatalf("post-game ranking differs from /ranking table: %s", html)
+	}
+}
+
+// /ranking and /stats follow the user's language in all four
+// languages, month name included (Gabriel's beta report, 2026-12-29).
+func TestRankingAndStatsFollowUserLanguage(t *testing.T) {
+	for _, tc := range []struct {
+		lang       i18n.Lang
+		groupTitle string
+		playerCol  string
+		yourTitle  string
+		month      string
+		statsTitle string
+		statsGames string
+	}{
+		{i18n.PT, "Ranking de dezembro", "Jogador", "Seus rankings", "Dezembro", "Suas estatísticas globais", "Partidas pontuadas: 3"},
+		{i18n.EN, "December ranking", "Player", "Your rankings", "December", "Your global statistics", "Scored games: 3"},
+		{i18n.ES, "Ranking de diciembre", "Jugador", "Tus rankings", "Diciembre", "Tus estadísticas globales", "Partidas puntuadas: 3"},
+		{i18n.RU, "Рейтинг за декабрь", "Игрок", "Ваши рейтинги", "декабрь", "Ваша общая статистика", "Игр с очками: 3"},
+	} {
+		group := renderGroupRankingRich(tc.lang, sampleGroupRanking())
+		if !strings.Contains(group, tc.groupTitle) || !strings.Contains(group, tc.playerCol) {
+			t.Errorf("%s group ranking missing %q/%q: %s", tc.lang, tc.groupTitle, tc.playerCol, group)
+		}
+		private := rankingRichStages(tc.lang, samplePrivateRankings())
+		final := private[len(private)-1]
+		if !strings.Contains(final, tc.yourTitle) || !strings.Contains(final, tc.month) {
+			t.Errorf("%s private ranking missing %q/%q: %s", tc.lang, tc.yourTitle, tc.month, final)
+		}
+		renderer := NewRenderer(NewUserCache(10))
+		stats := renderer.RenderPlayerStats(tc.lang,
+			ranking.PlayerStats{System: groups.Updated, Games: 3, Wins: 1, Score: 700}, "")
+		if !strings.Contains(stats, tc.statsTitle) || !strings.Contains(stats, tc.statsGames) {
+			t.Errorf("%s stats missing %q/%q: %s", tc.lang, tc.statsTitle, tc.statsGames, stats)
+		}
+		empty := renderGroupRankingRich(tc.lang, ranking.GroupRanking{MonthName: "Dezembro"})
+		if strings.Contains(empty, "Ainda não há") && tc.lang != i18n.PT {
+			t.Errorf("%s empty ranking still Portuguese: %s", tc.lang, empty)
+		}
+	}
+	// English decimal separator in the Pts column.
+	if got := renderGroupRankingRich(i18n.EN, sampleGroupRanking()); !strings.Contains(got, "<b>48.5</b>") {
+		t.Errorf("english ranking must use dot decimals: %s", got)
 	}
 }

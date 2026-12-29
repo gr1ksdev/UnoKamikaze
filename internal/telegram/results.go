@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 	"github.com/mymmrac/telego"
 )
@@ -88,7 +89,7 @@ func (b *Bot) notifyPoints(ctx context.Context, result ranking.Result) {
 		b.logger.Warn("failed to send committed game points", "game_id", result.GameID, "chat_id", result.ChatID, "error", err)
 	}
 	// Telegram delivery does not roll back scores or retain/requeue a DB result.
-	b.cmdHandler.handleRanking(ctx, result.ChatID)
+	b.cmdHandler.handleRanking(ctx, result.ChatID, i18n.PT) // group game surface stays Portuguese until phase B
 }
 
 func renderPoints(result ranking.Result) string {

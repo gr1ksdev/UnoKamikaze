@@ -17,15 +17,22 @@ import (
 
 // LanguageStore persists the language a user picked with the Language
 // button in the private /start. There is no /language command: the
-// button is the only way to change it (decision 2026-12-29).
+// button is the only way to change it (decision 2026-12-29). Only a
+// manual pick is ever saved; automatic detection from the Telegram
+// language_code is resolved fresh on every message and never persisted,
+// so changing the Telegram app language changes the bot texts for
+// everyone who never picked manually. ClearUserLanguage removes a
+// manual pick (the Automatic option), returning the user to detection.
 type LanguageStore interface {
 	UserLanguage(ctx context.Context, userID int64) (string, bool, error)
 	SetUserLanguage(ctx context.Context, userID int64, language string) error
+	ClearUserLanguage(ctx context.Context, userID int64) error
 }
 
-// resolveLanguage picks the language for one user: the saved choice wins,
-// otherwise the Telegram language_code decides, with English as default.
-// Only saved choices are cached; detection is cheap and always fresh.
+// resolveLanguage picks the language for one user: the saved manual
+// choice wins, otherwise the Telegram language_code decides, with
+// English as default. Only saved choices are cached; detection is cheap
+// and always fresh, so an app-language change takes effect at once.
 func resolveLanguage(ctx context.Context, store LanguageStore, cache *sync.Map, logger *slog.Logger, user *telego.User) i18n.Lang {
 	if user == nil {
 		return i18n.Default
@@ -64,8 +71,8 @@ func (h *CallbackHandler) languageFor(ctx context.Context, user *telego.User) i1
 }
 
 // makeStartButtons is the private /start keyboard: add to a group, how to
-// play, commands and language. The help buttons answer with callbacks in
-// the user's language; there is no language command.
+// play, commands and language. The help buttons edit the /start message
+// itself; there is no language command.
 func makeStartButtons(lang i18n.Lang, botUsername string) *telego.InlineKeyboardMarkup {
 	rows := [][]telego.InlineKeyboardButton{}
 	if username := strings.TrimPrefix(strings.TrimSpace(botUsername), "@"); username != "" {
@@ -86,14 +93,23 @@ func makeStartButtons(lang i18n.Lang, botUsername string) *telego.InlineKeyboard
 	return &telego.InlineKeyboardMarkup{InlineKeyboard: rows}
 }
 
-// makeLanguageButtons lists the four languages with flags. The current
-// language is green (success), the others blue (primary) — Gabriel's
-// color rule, same button styles as the group config panel.
-func makeLanguageButtons(current i18n.Lang) *telego.InlineKeyboardMarkup {
+// makeBackButton returns to the /start panel by editing the same
+// message. Blue (primary), as Gabriel wants the back button.
+func makeBackButton(lang i18n.Lang) *telego.InlineKeyboardMarkup {
+	return &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{
+		{{Text: i18n.T(lang, i18n.BtnBack), Style: telego.ButtonStylePrimary, CallbackData: "menu_back"}},
+	}}
+}
+
+// makeLanguageButtons lists the four languages with flags plus the
+// Automatic option. The current language is green (success), the others
+// blue (primary) — Gabriel's color rule. When the user has no manual
+// pick, Automatic is the green one and the detected language stays blue.
+func makeLanguageButtons(current i18n.Lang, manual bool) *telego.InlineKeyboardMarkup {
 	row := make([]telego.InlineKeyboardButton, 0, len(i18n.All))
 	for _, lang := range i18n.All {
 		style := telego.ButtonStylePrimary
-		if lang == current {
+		if manual && lang == current {
 			style = telego.ButtonStyleSuccess
 		}
 		row = append(row, telego.InlineKeyboardButton{
@@ -102,8 +118,16 @@ func makeLanguageButtons(current i18n.Lang) *telego.InlineKeyboardMarkup {
 			CallbackData: "lang_" + string(lang),
 		})
 	}
+	autoStyle := telego.ButtonStylePrimary
+	if !manual {
+		autoStyle = telego.ButtonStyleSuccess
+	}
 	return &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{
 		row[:2], row[2:],
+		{
+			{Text: i18n.T(current, i18n.LanguageAuto), Style: autoStyle, CallbackData: "lang_auto"},
+			{Text: i18n.T(current, i18n.BtnBack), Style: telego.ButtonStylePrimary, CallbackData: "menu_back"},
+		},
 	}}
 }
 
@@ -114,8 +138,9 @@ func mentionOf(botUsername string) string {
 	return "@seubot"
 }
 
-// renderWelcomeShort is the lean /start greeting: title, one line about
-// the bot and how to begin. Full rules live behind the How to play button.
+// renderWelcomeShort is the lean /start greeting as plain HTML text:
+// title, one line about the bot and how to begin. It is the fallback
+// body when the rich send is refused.
 func renderWelcomeShort(lang i18n.Lang) string {
 	steps := strings.ReplaceAll(html.EscapeString(i18n.T(lang, i18n.WelcomeSteps)), "\n", "<br/>")
 	return fmt.Sprintf("<b>%s</b>\n\n%s\n\n<blockquote>%s</blockquote>",
@@ -124,8 +149,49 @@ func renderWelcomeShort(lang i18n.Lang) string {
 		steps)
 }
 
-// renderHowTo is the full how-to-play panel: joining/leaving, the inline
-// hand and the complete rules, in the user's language.
+// renderWelcomeRich is the /start rich body under the cover photo.
+// Blocks only, no blank-line padding: the earlier <br/><br/> between
+// paragraphs stacked with block margins into a huge empty gap in the
+// client (Gabriel's screenshot, 2026-12-29).
+func renderWelcomeRich(lang i18n.Lang) string {
+	steps := strings.ReplaceAll(html.EscapeString(i18n.T(lang, i18n.WelcomeSteps)), "\n", "<br/>")
+	return fmt.Sprintf(`<img src="tg://photo?id=thumb"/><h2>%s</h2><p>%s</p><blockquote>%s</blockquote>`,
+		html.EscapeString(i18n.T(lang, i18n.WelcomeTitle)),
+		html.EscapeString(i18n.T(lang, i18n.WelcomeBody)),
+		steps)
+}
+
+// renderHowToRich is the how-to-play panel as a rich message with
+// collapsible sections, as approved in the sketch: special cards,
+// house rules and ranking/points fold away until tapped.
+func renderHowToRich(lang i18n.Lang, botUsername string) string {
+	mention := mentionOf(botUsername)
+	section := func(titleKey i18n.Key, rules ...i18n.Key) string {
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "<details><summary><b>%s</b></summary>",
+			html.EscapeString(i18n.T(lang, titleKey)))
+		for _, rule := range rules {
+			fmt.Fprintf(&sb, "<p>%s</p>", i18n.T(lang, rule))
+		}
+		sb.WriteString("</details>")
+		return sb.String()
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "<h2>%s</h2>", html.EscapeString(i18n.T(lang, i18n.HowToTitle)))
+	fmt.Fprintf(&sb, "<p>%s</p>", i18n.T(lang, i18n.HowToIntro))
+	fmt.Fprintf(&sb, "<p>%s</p>", i18n.T(lang, i18n.HowToHand, mention, mention))
+	fmt.Fprintf(&sb, "<p>%s</p>", i18n.T(lang, i18n.RuleGoal))
+	fmt.Fprintf(&sb, "<p>%s</p>", i18n.T(lang, i18n.RuleCards))
+	sb.WriteString(section(i18n.HowToSpecialTitle, i18n.RuleEffects, i18n.RuleSwap))
+	sb.WriteString(section(i18n.HowToHouseTitle,
+		i18n.RuleDraw, i18n.RuleStacking, i18n.RuleBluff, i18n.RuleUno,
+		i18n.RuleTime, i18n.RuleLimits))
+	sb.WriteString(section(i18n.HowToRankingTitle, i18n.RuleRanking))
+	return sb.String()
+}
+
+// renderHowTo is the plain-text how-to panel, kept for /help and as the
+// edit fallback when the rich format is refused.
 func renderHowTo(lang i18n.Lang, botUsername string) string {
 	mention := mentionOf(botUsername)
 	var sb strings.Builder
@@ -147,13 +213,45 @@ func renderHowTo(lang i18n.Lang, botUsername string) string {
 	return sb.String()
 }
 
-// renderCommands is the command list panel in the user's language.
+var groupCommandOrder = []commandID{
+	cmdNew, cmdJoin, cmdStart, cmdClose, cmdOpen, cmdState, cmdRanking,
+	cmdStats, cmdLeave, cmdSkip, cmdKick, cmdKill, cmdReset, cmdConfig,
+	cmdImportRanking, cmdX1New, cmdX1Hist, cmdHelp,
+}
+
+// renderCommandsRich is the command list panel as a rich message, one
+// command per line, group and private separated as in the sketch.
+func renderCommandsRich(lang i18n.Lang, botUsername string) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "<h2>%s</h2>", html.EscapeString(i18n.T(lang, i18n.CommandsTitle)))
+	fmt.Fprintf(&sb, "<h3>%s</h3><ul>", html.EscapeString(i18n.T(lang, i18n.CommandsGroupTitle)))
+	for _, id := range groupCommandOrder {
+		fmt.Fprintf(&sb, "<li><code>%s</code> — %s</li>",
+			commandName(id), html.EscapeString(commandDescription(lang, id)))
+	}
+	sb.WriteString("</ul>")
+	fmt.Fprintf(&sb, "<h3>%s</h3><ul>", html.EscapeString(i18n.T(lang, i18n.CommandsPrivateTitle)))
+	fmt.Fprintf(&sb, "<li><code>/start</code> — %s</li>", html.EscapeString(i18n.T(lang, i18n.DescStartPrivate)))
+	for _, id := range []commandID{cmdRanking, cmdStats, cmdX1Hist, cmdHelp} {
+		fmt.Fprintf(&sb, "<li><code>%s</code> — %s</li>",
+			commandName(id), html.EscapeString(commandDescription(lang, id)))
+	}
+	sb.WriteString("</ul>")
+	example := "/join@" + strings.TrimPrefix(mentionOf(botUsername), "@")
+	fmt.Fprintf(&sb, "<p>%s %s</p>",
+		html.EscapeString(i18n.T(lang, i18n.CommandsGroupHint, example)),
+		html.EscapeString(i18n.T(lang, i18n.CommandsPrivateHint)))
+	fmt.Fprintf(&sb, "<p>%s</p>", html.EscapeString(i18n.T(lang, i18n.HelpFooter)))
+	return sb.String()
+}
+
+// renderCommands is the plain-text command list, kept for /help and as
+// the edit fallback.
 func renderCommands(lang i18n.Lang, botUsername string) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "<b>%s</b>\n\n<blockquote>", html.EscapeString(i18n.T(lang, i18n.CommandsTitle)))
 	fmt.Fprintf(&sb, "<b>/start</b> — %s\n", html.EscapeString(i18n.T(lang, i18n.DescStartPrivate)))
-	orders := []commandID{cmdNew, cmdJoin, cmdClose, cmdOpen, cmdStart, cmdState, cmdRanking, cmdStats, cmdLeave, cmdSkip, cmdKick, cmdKill, cmdReset, cmdConfig, cmdImportRanking, cmdX1New, cmdX1Hist, cmdHelp}
-	for _, id := range orders {
+	for _, id := range groupCommandOrder {
 		fmt.Fprintf(&sb, "<b>%s</b> — %s\n", commandName(id), html.EscapeString(commandDescription(lang, id)))
 	}
 	sb.WriteString("</blockquote>\n\n")
@@ -166,7 +264,86 @@ func renderCommands(lang i18n.Lang, botUsername string) string {
 	return sb.String()
 }
 
+// renderLanguageRich is the language picker panel as a rich message.
+func renderLanguageRich(lang i18n.Lang) string {
+	return fmt.Sprintf("<h2>%s</h2><p>%s</p>",
+		html.EscapeString(i18n.T(lang, i18n.LanguageTitle)),
+		html.EscapeString(i18n.T(lang, i18n.LanguagePrompt)))
+}
+
+func renderLanguageText(lang i18n.Lang) string {
+	return fmt.Sprintf("<b>%s</b>\n\n%s",
+		html.EscapeString(i18n.T(lang, i18n.LanguageTitle)),
+		html.EscapeString(i18n.T(lang, i18n.LanguagePrompt)))
+}
+
 const startRichSendLimit = 10 * time.Second
+
+// thumbFileCache remembers the file_id Telegram assigned to the /start
+// cover photo. Uploading the image bytes on every /start was the whole
+// 8–10s delay Gabriel measured (the rich ranking, with no media, was
+// fast): the multipart upload plus Telegram's media processing ran on
+// each send. After the first upload the photo is referenced by file_id
+// and the send is a plain JSON request, like the ranking.
+type thumbFileCache struct {
+	mu     sync.Mutex
+	fileID string
+}
+
+func (c *thumbFileCache) get() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.fileID
+}
+
+func (c *thumbFileCache) set(fileID string) {
+	if fileID == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.fileID = fileID
+}
+
+func (c *thumbFileCache) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.fileID = ""
+}
+
+// startThumbCache is process-wide: one bot, one cover photo. A restart
+// pays one upload again, then every /start reuses the file_id.
+var startThumbCache = &thumbFileCache{}
+
+// thumbMedia builds the rich-message media entry for the cover photo:
+// by cached file_id when known, uploading the embedded bytes otherwise.
+func thumbMedia(cache *thumbFileCache) telego.InputRichMessageMedia {
+	photo := &telego.InputMediaPhoto{Type: "photo"}
+	if fileID := cache.get(); fileID != "" {
+		photo.Media = telego.InputFile{FileID: fileID}
+	} else {
+		photo.Media = telego.InputFile{File: namedBytes{
+			Reader: bytes.NewReader(assets.StartThumb), name: "thumb.jpg",
+		}}
+	}
+	return telego.InputRichMessageMedia{ID: "thumb", Media: photo}
+}
+
+// thumbFileID extracts the largest cover-photo file_id from a sent or
+// edited rich message, so the next /start can reuse it.
+func thumbFileID(message *telego.Message) string {
+	if message == nil || message.RichMessage == nil {
+		return ""
+	}
+	for _, block := range message.RichMessage.Blocks {
+		photo, ok := block.(*telego.RichBlockPhoto)
+		if !ok || len(photo.Photo) == 0 {
+			continue
+		}
+		return photo.Photo[len(photo.Photo)-1].FileID
+	}
+	return ""
+}
 
 // handlePrivateStart sends the rich /start: cover photo on top, lean
 // welcome below and the help buttons. If the rich send is refused for
@@ -180,27 +357,30 @@ func (h *CommandHandler) handlePrivateStart(ctx context.Context, msg *telego.Mes
 func (h *CommandHandler) sendStart(ctx context.Context, chatID int64, lang i18n.Lang) {
 	buttons := makeStartButtons(lang, h.botUsername)
 	body := renderWelcomeShort(lang)
-	richHTML := `<img src="tg://photo?id=thumb"/>` +
-		strings.ReplaceAll(body, "\n", "<br/>")
 
-	sendCtx, cancel := context.WithTimeout(ctx, startRichSendLimit)
-	_, err := h.bot.SendRichMessage(sendCtx, &telego.SendRichMessageParams{
-		ChatID: telego.ChatID{ID: chatID},
-		RichMessage: telego.InputRichMessage{
-			HTML: richHTML,
-			Media: []telego.InputRichMessageMedia{{
-				ID: "thumb",
-				Media: &telego.InputMediaPhoto{
-					Type:  "photo",
-					Media: telego.InputFile{File: namedBytes{Reader: bytes.NewReader(assets.StartThumb), name: "thumb.jpg"}},
-				},
-			}},
-		},
-		ReplyParameters: replyParameters(ctx),
-		ReplyMarkup:     buttons,
-	})
-	cancel()
+	send := func() (*telego.Message, error) {
+		sendCtx, cancel := context.WithTimeout(ctx, startRichSendLimit)
+		defer cancel()
+		return h.bot.SendRichMessage(sendCtx, &telego.SendRichMessageParams{
+			ChatID: telego.ChatID{ID: chatID},
+			RichMessage: telego.InputRichMessage{
+				HTML:  renderWelcomeRich(lang),
+				Media: []telego.InputRichMessageMedia{thumbMedia(startThumbCache)},
+			},
+			ReplyParameters: replyParameters(ctx),
+			ReplyMarkup:     buttons,
+		})
+	}
+
+	message, err := send()
+	if err != nil && startThumbCache.get() != "" {
+		// A stale file_id (Telegram forgot the file) must not break
+		// /start: forget it and retry once with a fresh upload.
+		startThumbCache.clear()
+		message, err = send()
+	}
 	if err == nil {
+		startThumbCache.set(thumbFileID(message))
 		return
 	}
 	h.logger.WarnContext(ctx, "start rich message failed, falling back to text",
@@ -210,55 +390,137 @@ func (h *CommandHandler) sendStart(ctx context.Context, chatID int64, lang i18n.
 	h.reply(fallbackCtx, chatID, body, buttons)
 }
 
-// handleMenuCallback answers the /start help buttons in private chat:
-// how to play, commands and the language picker.
-func (h *CallbackHandler) handleMenuCallback(ctx context.Context, cq *telego.CallbackQuery, action string) {
+// editPanel edits the /start message itself into a rich panel. The
+// parent message is never duplicated: if the rich edit is refused, the
+// same message is edited to the plain-text panel instead.
+func (h *CallbackHandler) editPanel(ctx context.Context, cq *telego.CallbackQuery, richHTML, text string, markup *telego.InlineKeyboardMarkup, withThumb bool) {
 	chat := cq.Message.GetChat()
+	rich := telego.InputRichMessage{HTML: richHTML}
+	if withThumb {
+		rich.Media = []telego.InputRichMessageMedia{thumbMedia(startThumbCache)}
+	}
+	edit := func() (*telego.Message, error) {
+		editCtx, cancel := context.WithTimeout(ctx, startRichSendLimit)
+		defer cancel()
+		return h.bot.EditMessageText(editCtx, &telego.EditMessageTextParams{
+			ChatID:      telego.ChatID{ID: chat.ID},
+			MessageID:   cq.Message.GetMessageID(),
+			RichMessage: &rich,
+			ReplyMarkup: markup,
+		})
+	}
+	message, err := edit()
+	if err != nil && withThumb && startThumbCache.get() != "" {
+		startThumbCache.clear()
+		rich.Media = []telego.InputRichMessageMedia{thumbMedia(startThumbCache)}
+		message, err = edit()
+	}
+	if err == nil {
+		if withThumb {
+			startThumbCache.set(thumbFileID(message))
+		}
+		return
+	}
+	h.logger.WarnContext(ctx, "menu rich edit failed, falling back to text edit",
+		"chat_id", chat.ID, "error", err.Error())
+	editCtx, cancel := context.WithTimeout(ctx, startRichSendLimit)
+	defer cancel()
+	if _, err := h.bot.EditMessageText(editCtx, &telego.EditMessageTextParams{
+		ChatID:      telego.ChatID{ID: chat.ID},
+		MessageID:   cq.Message.GetMessageID(),
+		Text:        text,
+		ParseMode:   "HTML",
+		ReplyMarkup: markup,
+	}); err != nil {
+		h.logger.WarnContext(ctx, "menu text edit failed", "chat_id", chat.ID, "error", err.Error())
+	}
+}
+
+// editStartPanel returns the parent message to the /start panel in lang.
+func (h *CallbackHandler) editStartPanel(ctx context.Context, cq *telego.CallbackQuery, lang i18n.Lang) {
+	h.editPanel(ctx, cq, renderWelcomeRich(lang), renderWelcomeShort(lang),
+		makeStartButtons(lang, h.botUsername), true)
+}
+
+// manualLanguage reports the saved manual pick, if any.
+func (h *CallbackHandler) manualLanguage(ctx context.Context, userID int64) (i18n.Lang, bool) {
+	if h.langCache != nil {
+		if cached, ok := h.langCache.Load(userID); ok {
+			if lang, ok := cached.(i18n.Lang); ok {
+				return lang, true
+			}
+		}
+	}
+	if h.languages == nil {
+		return i18n.Default, false
+	}
+	code, found, err := h.languages.UserLanguage(ctx, userID)
+	if err != nil || !found {
+		return i18n.Default, false
+	}
+	lang, ok := i18n.Parse(code)
+	return lang, ok
+}
+
+// handleMenuCallback answers the /start help buttons in private chat by
+// editing the /start message itself into the rich panel: how to play,
+// commands, the language picker and back.
+func (h *CallbackHandler) handleMenuCallback(ctx context.Context, cq *telego.CallbackQuery, action string) {
+	answer := func() {
+		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: cq.ID})
+	}
+	if cq.Message == nil {
+		answer()
+		return
+	}
 	lang := h.languageFor(ctx, &cq.From)
+	answer()
+	switch action {
+	case "howto":
+		h.editPanel(ctx, cq, renderHowToRich(lang, h.botUsername),
+			renderHowTo(lang, h.botUsername), makeBackButton(lang), false)
+	case "commands":
+		h.editPanel(ctx, cq, renderCommandsRich(lang, h.botUsername),
+			renderCommands(lang, h.botUsername), makeBackButton(lang), false)
+	case "language":
+		_, manual := h.manualLanguage(ctx, cq.From.ID)
+		h.editPanel(ctx, cq, renderLanguageRich(lang), renderLanguageText(lang),
+			makeLanguageButtons(lang, manual), false)
+	case "back":
+		h.editStartPanel(ctx, cq, lang)
+	}
+}
+
+// handleLanguageCallback saves the language picked in the picker (or
+// clears it for Automatic, returning to Telegram detection) and edits
+// the parent message back to /start in the effective language, so the
+// change is visible at once without a new message.
+func (h *CallbackHandler) handleLanguageCallback(ctx context.Context, cq *telego.CallbackQuery, code string) {
 	answer := func(text string) {
 		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 			CallbackQueryID: cq.ID,
 			Text:            text,
 		})
 	}
-	send := func(text string, markup *telego.InlineKeyboardMarkup) {
-		params := &telego.SendMessageParams{
-			ChatID:    telego.ChatID{ID: chat.ID},
-			Text:      text,
-			ParseMode: "HTML",
+	if code == "auto" {
+		if h.languages != nil {
+			if err := h.languages.ClearUserLanguage(ctx, cq.From.ID); err != nil {
+				h.logger.WarnContext(ctx, "failed to clear user language", "user_id", cq.From.ID, "error", err.Error())
+			}
 		}
-		if markup != nil {
-			params.ReplyMarkup = markup
+		if h.langCache != nil {
+			h.langCache.Delete(cq.From.ID)
 		}
-		if _, err := h.bot.SendMessage(ctx, params); err != nil {
-			h.logger.WarnContext(ctx, "failed to send menu panel", "chat_id", chat.ID, "error", err.Error())
+		lang := i18n.Detect(cq.From.LanguageCode)
+		answer(i18n.T(lang, i18n.LanguageChanged))
+		if cq.Message != nil {
+			h.editStartPanel(ctx, cq, lang)
 		}
+		return
 	}
-
-	switch action {
-	case "howto":
-		answer("")
-		send(renderHowTo(lang, h.botUsername), nil)
-	case "commands":
-		answer("")
-		send(renderCommands(lang, h.botUsername), nil)
-	case "language":
-		answer("")
-		send(fmt.Sprintf("<b>%s</b>\n\n%s",
-			html.EscapeString(i18n.T(lang, i18n.LanguageTitle)),
-			html.EscapeString(i18n.T(lang, i18n.LanguagePrompt))),
-			makeLanguageButtons(lang))
-	default:
-		answer("")
-	}
-}
-
-// handleLanguageCallback saves the language picked in the picker and
-// re-sends /start in the new language so the change is visible at once.
-func (h *CallbackHandler) handleLanguageCallback(ctx context.Context, cq *telego.CallbackQuery, code string) {
 	lang, ok := i18n.Parse(code)
 	if !ok {
-		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: cq.ID})
+		answer("")
 		return
 	}
 	if h.languages != nil {
@@ -269,11 +531,8 @@ func (h *CallbackHandler) handleLanguageCallback(ctx context.Context, cq *telego
 	if h.langCache != nil {
 		h.langCache.Store(cq.From.ID, lang)
 	}
-	_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-		CallbackQueryID: cq.ID,
-		Text:            i18n.T(lang, i18n.LanguageChanged),
-	})
-	if cq.Message != nil && h.startSender != nil {
-		h.startSender(ctx, cq.Message.GetChat().ID, lang)
+	answer(i18n.T(lang, i18n.LanguageChanged))
+	if cq.Message != nil {
+		h.editStartPanel(ctx, cq, lang)
 	}
 }

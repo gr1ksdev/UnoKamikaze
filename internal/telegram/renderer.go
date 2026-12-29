@@ -3,6 +3,7 @@ package telegram
 import (
 	"fmt"
 	"html"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -572,82 +573,98 @@ func RenderGlobalSwapConfig(globalOn bool) string {
 		"<i>Grupos que ligaram ou desligaram no /settings não são afetados. Vale da próxima partida em diante.</i></blockquote>", state)
 }
 
-// renderGlobalStats formats the aggregate across every group. The photo
-// already carries games and wins, so the caption keeps only the remaining
-// history; the text fallback has no photo and shows all of it.
-func renderGlobalStats(stats ranking.PlayerStats, includeGames bool) string {
+// renderGlobalStats formats the aggregate across every group in the
+// user's language. The photo already carries games and wins, so the
+// caption keeps only the remaining history; the text fallback has no
+// photo and shows all of it.
+func renderGlobalStats(lang i18n.Lang, stats ranking.PlayerStats, includeGames bool) string {
 	var sb strings.Builder
-	sb.WriteString("📊 <b>Suas estatísticas globais</b>\n\n")
+	sb.WriteString("<b>" + html.EscapeString(i18n.T(lang, i18n.StatsGlobalTitle)) + "</b>\n\n")
 	if !stats.HasHistory() {
-		sb.WriteString("Você ainda não tem partidas pontuadas em nenhum grupo.")
+		sb.WriteString(html.EscapeString(i18n.T(lang, i18n.StatsEmptyGlobal)))
 		return sb.String()
 	}
 	sb.WriteString("<blockquote>")
 	if includeGames {
-		sb.WriteString(fmt.Sprintf("🎮 <b>Partidas pontuadas:</b> %d\n", stats.Games))
-		sb.WriteString(fmt.Sprintf("🏆 <b>Vitórias:</b> %d\n", stats.Wins))
+		sb.WriteString(i18n.T(lang, i18n.StatsGames, strconv.FormatInt(stats.Games, 10)+"\n"))
+		sb.WriteString(i18n.T(lang, i18n.StatsWins, strconv.FormatInt(stats.Wins, 10)+"\n"))
 	}
-	sb.WriteString(fmt.Sprintf("💠 <b>Pontos:</b> %s\n", ranking.FormatScore(stats.System, stats.Score)))
+	sb.WriteString(i18n.T(lang, i18n.StatsPoints, formatScoreLang(lang, stats.System, stats.Score)+"\n"))
 	if stats.BestPosition > 0 {
-		sb.WriteString(fmt.Sprintf("🥇 <b>Melhor colocação:</b> %dº\n", stats.BestPosition))
+		sb.WriteString(i18n.T(lang, i18n.StatsBest, strconv.Itoa(stats.BestPosition)) + "\n")
 	}
 	if stats.AvgPosition != "" {
-		sb.WriteString(fmt.Sprintf("📉 <b>Colocação média:</b> %s\n", stats.AvgPosition))
+		avg := stats.AvgPosition
+		if lang == i18n.EN {
+			avg = strings.Replace(avg, ",", ".", 1)
+		}
+		sb.WriteString(i18n.T(lang, i18n.StatsAvg, avg) + "\n")
 	}
 	sb.WriteString("</blockquote>\n\n")
-	sb.WriteString("Soma das partidas pontuadas em todos os grupos.")
+	sb.WriteString(html.EscapeString(i18n.T(lang, i18n.StatsGlobalFooter)))
 	if !includeGames {
-		sb.WriteString(" Não há posição global: o ranking é mensal por grupo — use /ranking para ver os seus.")
+		sb.WriteString(" " + html.EscapeString(i18n.T(lang, i18n.StatsGlobalNoRank)))
 	}
 	return sb.String()
 }
 
-// RenderPlayerStats formats the accumulated history of one player.
-func (r *Renderer) RenderPlayerStats(stats ranking.PlayerStats, scope string) string {
+// RenderPlayerStats formats the accumulated history of one player in
+// the user's language.
+func (r *Renderer) RenderPlayerStats(lang i18n.Lang, stats ranking.PlayerStats, scope string) string {
 	if scope == "" {
-		return renderGlobalStats(stats, true)
+		return renderGlobalStats(lang, stats, true)
 	}
+	title := "<b>" + html.EscapeString(i18n.T(lang, i18n.StatsInGroup, scope)) + "</b>\n\n"
 	if !stats.HasHistory() {
-		return fmt.Sprintf("📊 <b>Suas estatísticas em %s</b>\n\nVocê ainda não tem partidas pontuadas aqui.", scope)
+		return title + html.EscapeString(i18n.T(lang, i18n.StatsEmptyHere))
 	}
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("📊 <b>Suas estatísticas em %s</b>\n\n", scope))
-	sb.WriteString(fmt.Sprintf("Partidas pontuadas: %d\n", stats.Games))
-	sb.WriteString(fmt.Sprintf("Vitórias: %d\n", stats.Wins))
-	sb.WriteString(fmt.Sprintf("Pontos: %s\n", ranking.FormatScore(stats.System, stats.Score)))
+	sb.WriteString(title)
+	sb.WriteString(i18n.T(lang, i18n.StatsGames, strconv.FormatInt(stats.Games, 10)+"\n"))
+	sb.WriteString(i18n.T(lang, i18n.StatsWins, strconv.FormatInt(stats.Wins, 10)+"\n"))
+	sb.WriteString(i18n.T(lang, i18n.StatsPoints, formatScoreLang(lang, stats.System, stats.Score)+"\n"))
 	if stats.BestPosition > 0 {
-		sb.WriteString(fmt.Sprintf("Melhor colocação: %dº\n", stats.BestPosition))
+		sb.WriteString(i18n.T(lang, i18n.StatsBest, strconv.Itoa(stats.BestPosition)) + "\n")
 	}
 	if stats.AvgPosition != "" {
-		sb.WriteString(fmt.Sprintf("Colocação média: %s\n", stats.AvgPosition))
+		avg := stats.AvgPosition
+		if lang == i18n.EN {
+			avg = strings.Replace(avg, ",", ".", 1)
+		}
+		sb.WriteString(i18n.T(lang, i18n.StatsAvg, avg) + "\n")
 	}
 	if stats.Rank > 0 && stats.Total > 0 {
-		sb.WriteString(fmt.Sprintf("Posição no ranking: %d de %d\n", stats.Rank, stats.Total))
+		sb.WriteString(i18n.T(lang, i18n.StatsRankPos, strconv.Itoa(stats.Rank), strconv.Itoa(stats.Total)+"\n"))
 	}
 	return strings.TrimRight(sb.String(), "\n")
 }
 
-// RenderStatsCaption carries the stats that do not fit on the photo. The card
-// itself shows games and wins; the caption keeps the remaining history visible.
-func (r *Renderer) RenderStatsCaption(stats ranking.PlayerStats, scope string) string {
+// RenderStatsCaption carries the stats that do not fit on the photo, in
+// the user's language. The card itself shows games and wins; the
+// caption keeps the remaining history visible.
+func (r *Renderer) RenderStatsCaption(lang i18n.Lang, stats ranking.PlayerStats, scope string) string {
 	if scope == "" {
-		return renderGlobalStats(stats, false)
+		return renderGlobalStats(lang, stats, false)
+	}
+	title := "<b>" + html.EscapeString(i18n.T(lang, i18n.StatsInGroup, scope)) + "</b>\n\n"
+	if !stats.HasHistory() {
+		return title + html.EscapeString(i18n.T(lang, i18n.StatsEmptyHere))
 	}
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("📊 <b>Suas estatísticas em %s</b>\n\n", html.EscapeString(scope)))
-	if !stats.HasHistory() {
-		sb.WriteString("Você ainda não tem partidas pontuadas aqui.")
-		return sb.String()
-	}
-	sb.WriteString(fmt.Sprintf("Pontos: %s\n", ranking.FormatScore(stats.System, stats.Score)))
+	sb.WriteString(title)
+	sb.WriteString(i18n.T(lang, i18n.StatsPoints, formatScoreLang(lang, stats.System, stats.Score)+"\n"))
 	if stats.BestPosition > 0 {
-		sb.WriteString(fmt.Sprintf("Melhor colocação: %dº\n", stats.BestPosition))
+		sb.WriteString(i18n.T(lang, i18n.StatsBest, strconv.Itoa(stats.BestPosition)) + "\n")
 	}
 	if stats.AvgPosition != "" {
-		sb.WriteString(fmt.Sprintf("Colocação média: %s\n", stats.AvgPosition))
+		avg := stats.AvgPosition
+		if lang == i18n.EN {
+			avg = strings.Replace(avg, ",", ".", 1)
+		}
+		sb.WriteString(i18n.T(lang, i18n.StatsAvg, avg) + "\n")
 	}
 	if stats.Rank > 0 && stats.Total > 0 {
-		sb.WriteString(fmt.Sprintf("Posição no ranking: %d de %d", stats.Rank, stats.Total))
+		sb.WriteString(i18n.T(lang, i18n.StatsRankPos, strconv.Itoa(stats.Rank), strconv.Itoa(stats.Total)))
 	}
 	return strings.TrimRight(sb.String(), "\n")
 }

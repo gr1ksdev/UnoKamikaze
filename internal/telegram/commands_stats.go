@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/statscard"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/mymmrac/telego"
@@ -60,17 +61,17 @@ func (h *CommandHandler) HandleStats(ctx context.Context, msg *telego.Message) {
 	actorID := uno.PlayerID(msg.From.ID)
 	if msg.Chat.Type == "group" || msg.Chat.Type == "supergroup" {
 		chatID := game.ChatID(msg.Chat.ID)
-		h.handleStats(ctx, msg.Chat.ID, chatID, actorID, msg.Chat.Title, msg.From.FirstName)
+		h.handleStats(ctx, msg.Chat.ID, chatID, actorID, msg.Chat.Title, msg.From.FirstName, h.languageFor(ctx, msg.From))
 		return
 	}
-	h.handleStats(ctx, msg.Chat.ID, 0, actorID, "", msg.From.FirstName)
+	h.handleStats(ctx, msg.Chat.ID, 0, actorID, "", msg.From.FirstName, h.languageFor(ctx, msg.From))
 }
 
 // handleStats sends the player's stats card as a photo. targetChatID is where
 // the message goes; statsChatID is the aggregation scope (zero in private).
-func (h *CommandHandler) handleStats(ctx context.Context, targetChatID int64, statsChatID game.ChatID, actorID uno.PlayerID, scope, displayName string) {
+func (h *CommandHandler) handleStats(ctx context.Context, targetChatID int64, statsChatID game.ChatID, actorID uno.PlayerID, scope, displayName string, lang i18n.Lang) {
 	if h.rankingService == nil {
-		h.replyStats(ctx, targetChatID, "❌ Estatísticas não disponíveis no momento.")
+		h.replyStats(ctx, targetChatID, i18n.T(lang, i18n.StatsUnavailable))
 		return
 	}
 
@@ -82,7 +83,7 @@ func (h *CommandHandler) handleStats(ctx context.Context, targetChatID int64, st
 	loadingCtx, cancelLoading := statsContext(ctx, statsFallbackTimeout)
 	loading, err := h.bot.SendMessage(loadingCtx, &telego.SendMessageParams{
 		ChatID:          telego.ChatID{ID: targetChatID},
-		Text:            "⏳ Gerando seu card...",
+		Text:            i18n.T(lang, i18n.StatsLoading),
 		ReplyParameters: reply,
 	})
 	cancelLoading()
@@ -128,7 +129,7 @@ func (h *CommandHandler) handleStats(ctx context.Context, targetChatID int64, st
 	h.logSlow(ctx, "db.stats", statsStart, "chat_id", statsChatID, "user_id", actorID)
 	if err != nil {
 		h.logger.WarnContext(ctx, "failed to read player stats", "chat_id", statsChatID, "user_id", actorID, "error", err)
-		h.replyStats(ctx, targetChatID, "⚠️ Não foi possível consultar suas estatísticas. Tente novamente.")
+		h.replyStats(ctx, targetChatID, i18n.T(lang, i18n.StatsError))
 		return
 	}
 	if scope != "" {
@@ -169,7 +170,7 @@ func (h *CommandHandler) handleStats(ctx context.Context, targetChatID int64, st
 		Avatar:     avatar,
 	}
 	token := statscard.Token(data)
-	caption := h.renderer.RenderStatsCaption(stats, scope)
+	caption := h.renderer.RenderStatsCaption(lang, stats, scope)
 
 	// A hit reuses the file_id Telegram returned on the first upload: no
 	// rendering, no re-upload. The caption is always rebuilt from fresh data.
@@ -211,7 +212,7 @@ func (h *CommandHandler) handleStats(ctx context.Context, targetChatID int64, st
 	card, _ := rendered.([]byte)
 	if err != nil {
 		h.logger.WarnContext(ctx, "failed to render stats card", "chat_id", targetChatID, "error", err)
-		h.replyStats(ctx, targetChatID, h.renderer.RenderPlayerStats(stats, scope))
+		h.replyStats(ctx, targetChatID, h.renderer.RenderPlayerStats(lang, stats, scope))
 		return
 	}
 	params := &telego.SendPhotoParams{
@@ -228,7 +229,7 @@ func (h *CommandHandler) handleStats(ctx context.Context, targetChatID int64, st
 	cancelSend()
 	if err != nil {
 		h.logger.WarnContext(ctx, "failed to send stats photo", "chat_id", targetChatID, "error", err)
-		h.replyStats(ctx, targetChatID, h.renderer.RenderPlayerStats(stats, scope))
+		h.replyStats(ctx, targetChatID, h.renderer.RenderPlayerStats(lang, stats, scope))
 		return
 	}
 	if h.statsCache != nil {

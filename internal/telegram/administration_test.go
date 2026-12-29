@@ -171,7 +171,7 @@ func TestStatsCommandReportsThePlayerHistory(t *testing.T) {
 	}}
 	h.HandleMessage(t.Context(), &telego.Message{
 		Chat: telego.Chat{ID: -700, Type: "supergroup", Title: "Sala Stats"},
-		From: &telego.User{ID: 42, FirstName: "Freddy"},
+		From: &telego.User{ID: 42, FirstName: "Freddy", LanguageCode: "pt-br"},
 		Text: "/stats@unokamikaze",
 	})
 	if len(api.SentPhotos) != 1 {

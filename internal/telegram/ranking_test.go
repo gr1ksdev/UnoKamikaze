@@ -11,6 +11,7 @@ import (
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/mymmrac/telego"
@@ -98,14 +99,14 @@ func TestRenderGroupRankingLargeBoundedWholeLines(t *testing.T) {
 	if shown < 10 || messageUnits(text) > rankingMessageLimit || !utf8.ValidString(text) {
 		t.Fatalf("unsafe or undersized message: shown=%d units=%d", shown, messageUnits(text))
 	}
-	if !strings.HasSuffix(text, rankingRemaining(group.Total-int64(shown))) {
+	if !strings.HasSuffix(text, rankingRemainingLang(i18n.PT, group.Total-int64(shown))) {
 		t.Fatal("wrong omitted count", text)
 	}
 	// The next whole line cannot fit with its required suffix.
-	prefix := strings.TrimSuffix(text, rankingRemaining(group.Total-int64(shown)))
+	prefix := strings.TrimSuffix(text, rankingRemainingLang(i18n.PT, group.Total-int64(shown)))
 	next := group.Entries[shown]
 	line := fmt.Sprintf("\n%s %s · %s", placementLabel(shown+1), rankingName(next.DisplayName, next.UserID), ranking.FormatScore(group.System, next.Score))
-	if messageUnits(prefix+line+rankingRemaining(group.Total-int64(shown+1))) <= rankingMessageLimit {
+	if messageUnits(prefix+line+rankingRemainingLang(i18n.PT, group.Total-int64(shown+1))) <= rankingMessageLimit {
 		t.Fatal("stopped before filling message")
 	}
 	group.Entries[0].DisplayName = strings.Repeat("😀", 5000)
@@ -148,7 +149,7 @@ func TestRankingCommandSharedRendererIsolationAndNoAdmin(t *testing.T) {
 		return ranking.GroupRanking{System: groups.Legacy, MonthName: "Outubro"}, nil
 	})})
 	for _, id := range []int64{-1, -2, -3} {
-		b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: id, Type: "supergroup"}, From: &telego.User{ID: 999, FirstName: "Membro"}, Text: "/ranking@unokamikaze"})
+		b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: id, Type: "supergroup"}, From: &telego.User{ID: 999, FirstName: "Membro", LanguageCode: "pt-br"}, Text: "/ranking@unokamikaze"})
 		switch id {
 		case -1:
 			html := api.SentRichMessages[len(api.SentRichMessages)-1].RichMessage.HTML
@@ -167,7 +168,7 @@ func TestRankingCommandSharedRendererIsolationAndNoAdmin(t *testing.T) {
 			}
 		}
 	}
-	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 999, Type: "private"}, From: &telego.User{ID: 999}, Text: "/ranking@unokamikaze"})
+	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 999, Type: "private"}, From: &telego.User{ID: 999, LanguageCode: "pt-br"}, Text: "/ranking@unokamikaze"})
 	if calls != 3 || len(api.SentRichMessages) != 3 ||
 		!strings.Contains(api.SentRichMessages[2].RichMessage.HTML, "Você ainda não possui partidas pontuadas neste mês.") {
 		t.Fatalf("expected empty private monthly ranking as rich, got %+v", api.SentRichMessages)
@@ -216,7 +217,7 @@ func TestPostCommitRankingReadsUpdatedHistoryAndMatchesCommand(t *testing.T) {
 		t.Fatal(api.SentMessages, api.SentRichMessages)
 	}
 	automatic := api.SentRichMessages[0].RichMessage.HTML
-	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 42, Type: "group"}, From: &telego.User{ID: 999}, Text: "/ranking@unokamikaze"})
+	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 42, Type: "group"}, From: &telego.User{ID: 999, LanguageCode: "pt-br"}, Text: "/ranking@unokamikaze"})
 	if len(api.SentRichMessages) != 2 || api.SentRichMessages[1].RichMessage.HTML != automatic || reads != 2 {
 		t.Fatal("different command renderer")
 	}
@@ -505,7 +506,7 @@ func TestPrivateRankingCommand_ScopesToSenderAndNoButtons(t *testing.T) {
 	// User 777 sends /ranking in private
 	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{
 		Chat: telego.Chat{ID: 777, Type: "private"},
-		From: &telego.User{ID: 777, FirstName: "Freddy"},
+		From: &telego.User{ID: 777, FirstName: "Freddy", LanguageCode: "pt-br"},
 		Text: "/ranking@unokamikaze",
 	})
 

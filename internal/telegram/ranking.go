@@ -10,6 +10,8 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 	"github.com/mymmrac/telego"
 )
@@ -23,6 +25,35 @@ func rankingName(name string, id int64) string {
 	return html.EscapeString(name)
 }
 
+// localizedMonthName renders the ranking month in the user's language.
+// MonthStart is the source of truth; MonthName (Portuguese, from the
+// ranking service) is only a fallback for fixtures without a date.
+func localizedMonthName(lang i18n.Lang, monthName string, monthStart time.Time) string {
+	if !monthStart.IsZero() {
+		return i18n.MonthName(lang, int(monthStart.Month()))
+	}
+	for m := 1; m <= 12; m++ {
+		if strings.EqualFold(monthName, i18n.MonthName(i18n.PT, m)) {
+			return i18n.MonthName(lang, m)
+		}
+	}
+	return monthName
+}
+
+// formatScoreLang is ranking.FormatScore with the decimal separator and
+// unit of the user's language (English uses a dot).
+func formatScoreLang(lang i18n.Lang, system groups.RankingSystem, score ranking.Units) string {
+	text := ranking.FormatScore(system, score)
+	if lang == i18n.EN {
+		text = strings.Replace(text, ",", ".", 1)
+	}
+	if lang == i18n.RU {
+		text = strings.Replace(text, "pts", "очк.", 1)
+		text = strings.Replace(text, "1 pt", "1 очк.", 1)
+	}
+	return text
+}
+
 func messageUnits(text string) int {
 	n := 0
 	for _, r := range html.UnescapeString(text) {
@@ -34,18 +65,22 @@ func messageUnits(text string) int {
 // RenderGroupRanking is shared by /ranking and post-commit notifications.
 // The repository resolves ties; visual positions are always unique and sequential.
 func RenderGroupRanking(group ranking.GroupRanking) string {
-	title := "🏆 Ranking do grupo"
-	if group.MonthName != "" {
-		title += " · " + group.MonthName
+	return RenderGroupRankingLang(i18n.PT, group)
+}
+
+func RenderGroupRankingLang(lang i18n.Lang, group ranking.GroupRanking) string {
+	title := i18n.T(lang, i18n.RankingGroupTitle)
+	if month := localizedMonthName(lang, group.MonthName, group.MonthStart); month != "" {
+		title += " · " + month
 	}
 	title += "\n\n"
 	if group.Total == 0 {
-		return title + "Ainda não há partidas pontuadas neste mês."
+		return title + i18n.T(lang, i18n.RankingEmptyMonth)
 	}
 	text := title
 	shown := 0
 	for i, entry := range group.Entries {
-		line := fmt.Sprintf("%s %s · %s", placementLabel(i+1), rankingName(entry.DisplayName, entry.UserID), ranking.FormatScore(group.System, entry.Score))
+		line := fmt.Sprintf("%s %s · %s", placementLabel(i+1), rankingName(entry.DisplayName, entry.UserID), formatScoreLang(lang, group.System, entry.Score))
 		candidate := text
 		if shown > 0 {
 			candidate += "\n"
@@ -53,7 +88,7 @@ func RenderGroupRanking(group ranking.GroupRanking) string {
 		candidate += line
 		suffix := ""
 		if remaining := group.Total - int64(i+1); remaining > 0 {
-			suffix = rankingRemaining(remaining)
+			suffix = rankingRemainingLang(lang, remaining)
 		}
 		if messageUnits(candidate+suffix) > rankingMessageLimit {
 			break
@@ -62,23 +97,23 @@ func RenderGroupRanking(group ranking.GroupRanking) string {
 		shown++
 	}
 	if remaining := group.Total - int64(shown); remaining > 0 {
-		text += rankingRemaining(remaining)
+		text += rankingRemainingLang(lang, remaining)
 	}
 	return text
 }
 
-func rankingRemaining(n int64) string {
+func rankingRemainingLang(lang i18n.Lang, n int64) string {
 	if n == 1 {
-		return "\n\n… e mais 1 jogador."
+		return "\n\n" + i18n.T(lang, i18n.RankingMorePlayer) + "."
 	}
-	return fmt.Sprintf("\n\n… e mais %d jogadores.", n)
+	return "\n\n" + i18n.T(lang, i18n.RankingMorePlayers, strconv.FormatInt(n, 10)) + "."
 }
 
 func (b *Bot) SetRankingService(service *ranking.Service) {
 	b.cmdHandler.rankingService = service
 }
 
-func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64) {
+func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64, lang i18n.Lang) {
 	readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	group, err := h.rankingService.ListGroupRanking(readCtx, chatID)
 	cancel()
@@ -86,19 +121,23 @@ func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64) {
 		sendCtx, cancelSend := context.WithTimeout(ctx, 10*time.Second)
 		defer cancelSend()
 		h.logger.WarnContext(ctx, "failed to read group ranking", "chat_id", chatID, "error", err)
-		h.reply(sendCtx, chatID, "⚠️ Não foi possível consultar o ranking do grupo. Tente /ranking novamente.", nil)
+		h.reply(sendCtx, chatID, i18n.T(lang, i18n.RankingErrorGroup), nil)
 		return
 	}
 	// Rich table (Opção 1) for /ranking and for the ranking shown when a
 	// match ends; falls back to the plain-text rendering if refused.
-	h.sendGroupRankingRich(ctx, chatID, group)
+	h.sendGroupRankingRich(ctx, chatID, lang, group)
 }
 
 // RenderUserMonthlyRankings formats the user's monthly points per group for private chat.
 func RenderUserMonthlyRankings(rankings ranking.UserMonthlyRankings) string {
-	title := "🏆 Seus rankings"
-	if rankings.MonthName != "" {
-		title += " · " + rankings.MonthName
+	return RenderUserMonthlyRankingsLang(i18n.PT, rankings)
+}
+
+func RenderUserMonthlyRankingsLang(lang i18n.Lang, rankings ranking.UserMonthlyRankings) string {
+	title := i18n.T(lang, i18n.RankingYourTitle)
+	if month := localizedMonthName(lang, rankings.MonthName, rankings.MonthStart); month != "" {
+		title += " · " + month
 	}
 	title += "\n\n"
 
@@ -106,7 +145,7 @@ func RenderUserMonthlyRankings(rankings ranking.UserMonthlyRankings) string {
 	hasLegacy := rankings.Legacy != nil && len(rankings.Legacy.Entries) > 0
 
 	if !hasUpdated && !hasLegacy {
-		return title + "Você ainda não possui partidas pontuadas neste mês."
+		return title + i18n.T(lang, i18n.RankingEmptyPrivate)
 	}
 
 	text := title
@@ -120,11 +159,11 @@ func RenderUserMonthlyRankings(rankings ranking.UserMonthlyRankings) string {
 			prefix = "\n\n"
 		}
 		header := prefix + secHeader + "\n"
-		totalLine := "\n\nTotal · " + ranking.FormatScore(sec.System, sec.TotalScore)
+		totalLine := "\n\n" + i18n.T(lang, i18n.RankingTotal) + " · " + formatScoreLang(lang, sec.System, sec.TotalScore)
 
 		lines := make([]string, len(sec.Entries))
 		for i, entry := range sec.Entries {
-			lines[i] = fmt.Sprintf("• %s · %s", rankingGroupName(entry.GroupName, entry.ChatID), ranking.FormatScore(sec.System, entry.ScoreUnits))
+			lines[i] = fmt.Sprintf("• %s · %s", rankingGroupNameLang(lang, entry.GroupName, entry.ChatID), formatScoreLang(lang, sec.System, entry.ScoreUnits))
 		}
 
 		bestK := -1
@@ -137,9 +176,9 @@ func RenderUserMonthlyRankings(rankings ranking.UserMonthlyRankings) string {
 			var suffix string
 			if omitted > 0 {
 				if k > 0 {
-					suffix = privateRankingRemaining(omitted)
+					suffix = privateRankingRemainingLang(lang, omitted)
 				} else {
-					suffix = strings.TrimPrefix(privateRankingRemaining(omitted), "\n")
+					suffix = strings.TrimPrefix(privateRankingRemainingLang(lang, omitted), "\n")
 				}
 			}
 			candidate := text + header + body + suffix + totalLine
@@ -158,9 +197,9 @@ func RenderUserMonthlyRankings(rankings ranking.UserMonthlyRankings) string {
 			var suffix string
 			if omitted > 0 {
 				if bestK > 0 {
-					suffix = privateRankingRemaining(omitted)
+					suffix = privateRankingRemainingLang(lang, omitted)
 				} else {
-					suffix = strings.TrimPrefix(privateRankingRemaining(omitted), "\n")
+					suffix = strings.TrimPrefix(privateRankingRemainingLang(lang, omitted), "\n")
 				}
 			}
 			text += header + body + suffix + totalLine
@@ -169,32 +208,36 @@ func RenderUserMonthlyRankings(rankings ranking.UserMonthlyRankings) string {
 
 	first := true
 	if hasUpdated {
-		renderSection(rankings.Updated, "⚡ Colocação", first)
+		renderSection(rankings.Updated, i18n.T(lang, i18n.RankingPlacement), first)
 		first = false
 	}
 	if hasLegacy {
-		renderSection(rankings.Legacy, "🕹️ Vitória", first)
+		renderSection(rankings.Legacy, i18n.T(lang, i18n.RankingVictory), first)
 	}
 
 	return text
 }
 
 func rankingGroupName(name string, id int64) string {
+	return rankingGroupNameLang(i18n.PT, name, id)
+}
+
+func rankingGroupNameLang(lang i18n.Lang, name string, id int64) string {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		name = fmt.Sprintf("Grupo %d", id)
+		name = i18n.T(lang, i18n.RankingGroupFallback, strconv.FormatInt(id, 10))
 	}
 	return html.EscapeString(name)
 }
 
-func privateRankingRemaining(n int) string {
+func privateRankingRemainingLang(lang i18n.Lang, n int) string {
 	if n == 1 {
-		return "\n• … e mais 1 grupo."
+		return "\n• " + i18n.T(lang, i18n.RankingMoreGroup) + "."
 	}
-	return fmt.Sprintf("\n• … e mais %d grupos.", n)
+	return "\n• " + i18n.T(lang, i18n.RankingMoreGroups, strconv.Itoa(n)) + "."
 }
 
-func (h *CommandHandler) handlePrivateRanking(ctx context.Context, chatID int64, userID int64) {
+func (h *CommandHandler) handlePrivateRanking(ctx context.Context, chatID int64, userID int64, lang i18n.Lang) {
 	readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	rankings, err := h.rankingService.ListUserMonthlyRankings(readCtx, userID)
 	cancel()
@@ -202,10 +245,10 @@ func (h *CommandHandler) handlePrivateRanking(ctx context.Context, chatID int64,
 		sendCtx, cancelSend := context.WithTimeout(ctx, 10*time.Second)
 		defer cancelSend()
 		h.logger.WarnContext(ctx, "failed to read private monthly ranking", "chat_id", chatID, "user_id", userID, "error", err)
-		h.reply(sendCtx, chatID, "⚠️ Não foi possível consultar seu ranking. Tente /ranking novamente.", nil)
+		h.reply(sendCtx, chatID, i18n.T(lang, i18n.RankingErrorPrivate), nil)
 		return
 	}
-	h.sendPrivateRankingRich(ctx, chatID, rankings)
+	h.sendPrivateRankingRich(ctx, chatID, lang, rankings)
 }
 
 func (h *CommandHandler) gameMarkup(view game.PublicGameView) *telego.InlineKeyboardMarkup {

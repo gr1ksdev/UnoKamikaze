@@ -76,3 +76,13 @@ func (s *Store) SetUserLanguage(ctx context.Context, userID int64, language stri
 	}
 	return nil
 }
+
+// ClearUserLanguage removes the manual pick, returning the user to
+// automatic detection from the Telegram language_code.
+func (s *Store) ClearUserLanguage(ctx context.Context, userID int64) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM user_preferences WHERE user_id=$1`, userID)
+	if err != nil {
+		return operationError(ctx, "clear user language")
+	}
+	return nil
+}

@@ -187,7 +187,6 @@ func New(api BotAPI, service *game.Service, tokens *TokenStore, renderer *Render
 	langCache := &sync.Map{}
 	b.cmdHandler.langCache = langCache
 	b.cbHandler.langCache = langCache
-	b.cbHandler.startSender = b.cmdHandler.sendStart
 	b.cbHandler.ensuredChats = &b.cmdHandler.ensuredChats
 	b.cmdHandler.x1Tracker = b.x1Tracker
 	return b

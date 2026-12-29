@@ -333,9 +333,9 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 		case cmdHelp:
 			h.reply(ctx, msg.Chat.ID, RenderHelpLang(h.languageFor(ctx, msg.From), h.botUsername), nil)
 		case cmdRanking:
-			h.handlePrivateRanking(ctx, msg.Chat.ID, int64(actorID))
+			h.handlePrivateRanking(ctx, msg.Chat.ID, int64(actorID), h.languageFor(ctx, msg.From))
 		case cmdStats:
-			h.handleStats(ctx, msg.Chat.ID, 0, actorID, "", msg.From.FirstName)
+			h.handleStats(ctx, msg.Chat.ID, 0, actorID, "", msg.From.FirstName, h.languageFor(ctx, msg.From))
 		case cmdX1Hist:
 			h.handleX1History(ctx, msg.Chat.ID, int64(actorID), observedName(*msg.From))
 		case cmdSwap:
@@ -382,9 +382,9 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 
 	switch id {
 	case cmdRanking:
-		h.handleRanking(ctx, msg.Chat.ID)
+		h.handleRanking(ctx, msg.Chat.ID, h.languageFor(ctx, msg.From))
 	case cmdStats:
-		h.handleStats(ctx, msg.Chat.ID, chatID, actorID, msg.Chat.Title, msg.From.FirstName)
+		h.handleStats(ctx, msg.Chat.ID, chatID, actorID, msg.Chat.Title, msg.From.FirstName, h.languageFor(ctx, msg.From))
 	case cmdNew:
 		h.handleNovoObserved(ctx, actorID, chatID, msg.Chat.Title, msg.From)
 	case cmdX1New:
