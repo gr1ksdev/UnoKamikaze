@@ -17,8 +17,8 @@ privado rico com foto e botões (ajuda, comandos, idioma — sem comando
 de idioma; painéis ricos editam a própria mensagem), textos de entrada
 e `/ranking`/`/stats` em inglês/português/espanhol/russo pelo idioma do
 usuário (inglês é o padrão; detecção pelo Telegram a cada mensagem, só
-a escolha manual pelo botão é salva, migration 0019, com opção
-Automático para voltar à detecção) e menus de comandos por idioma.
+a escolha manual pelo botão é salva, migration 0019;
+a detecção automática é o padrão escondido, sem botão) e menus de comandos por idioma.
 Mensagens do jogo seguem em português (fase seguinte).
 
 ---

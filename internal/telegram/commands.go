@@ -331,7 +331,7 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 		}
 		switch id {
 		case cmdHelp:
-			h.reply(ctx, msg.Chat.ID, RenderHelpLang(h.languageFor(ctx, msg.From), h.botUsername), nil)
+			h.handleHelp(ctx, msg.Chat.ID, h.languageFor(ctx, msg.From))
 		case cmdRanking:
 			h.handlePrivateRanking(ctx, msg.Chat.ID, int64(actorID), h.languageFor(ctx, msg.From))
 		case cmdStats:
@@ -414,7 +414,7 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 	case cmdImportRanking:
 		h.handleImportRanking(ctx, msg)
 	case cmdHelp:
-		h.reply(ctx, int64(msg.Chat.ID), RenderHelpLang(h.languageFor(ctx, msg.From), h.botUsername), nil)
+		h.handleHelp(ctx, int64(msg.Chat.ID), h.languageFor(ctx, msg.From))
 	}
 }
 

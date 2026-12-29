@@ -21,12 +21,11 @@ import (
 // manual pick is ever saved; automatic detection from the Telegram
 // language_code is resolved fresh on every message and never persisted,
 // so changing the Telegram app language changes the bot texts for
-// everyone who never picked manually. ClearUserLanguage removes a
-// manual pick (the Automatic option), returning the user to detection.
+// everyone who never picked manually. There is no Automatic button:
+// automatic detection is the hidden default until a manual pick exists.
 type LanguageStore interface {
 	UserLanguage(ctx context.Context, userID int64) (string, bool, error)
 	SetUserLanguage(ctx context.Context, userID int64, language string) error
-	ClearUserLanguage(ctx context.Context, userID int64) error
 }
 
 // resolveLanguage picks the language for one user: the saved manual
@@ -94,22 +93,23 @@ func makeStartButtons(lang i18n.Lang, botUsername string) *telego.InlineKeyboard
 }
 
 // makeBackButton returns to the /start panel by editing the same
-// message. Blue (primary), as Gabriel wants the back button.
+// message. Danger (red), as Gabriel asked on 2026-12-29.
 func makeBackButton(lang i18n.Lang) *telego.InlineKeyboardMarkup {
 	return &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{
-		{{Text: i18n.T(lang, i18n.BtnBack), Style: telego.ButtonStylePrimary, CallbackData: "menu_back"}},
+		{{Text: i18n.T(lang, i18n.BtnBack), Style: telego.ButtonStyleDanger, CallbackData: "menu_back"}},
 	}}
 }
 
-// makeLanguageButtons lists the four languages with flags plus the
-// Automatic option. The current language is green (success), the others
-// blue (primary) — Gabriel's color rule. When the user has no manual
-// pick, Automatic is the green one and the detected language stays blue.
-func makeLanguageButtons(current i18n.Lang, manual bool) *telego.InlineKeyboardMarkup {
+// makeLanguageButtons lists only the four languages with flags. The
+// current language is green (success), the others blue (primary) —
+// Gabriel's color rule. Automatic detection stays the hidden default
+// until a manual pick exists; there is no Automatic button (removed
+// 2026-12-29 at his request).
+func makeLanguageButtons(current i18n.Lang) *telego.InlineKeyboardMarkup {
 	row := make([]telego.InlineKeyboardButton, 0, len(i18n.All))
 	for _, lang := range i18n.All {
 		style := telego.ButtonStylePrimary
-		if manual && lang == current {
+		if lang == current {
 			style = telego.ButtonStyleSuccess
 		}
 		row = append(row, telego.InlineKeyboardButton{
@@ -118,16 +118,9 @@ func makeLanguageButtons(current i18n.Lang, manual bool) *telego.InlineKeyboardM
 			CallbackData: "lang_" + string(lang),
 		})
 	}
-	autoStyle := telego.ButtonStylePrimary
-	if !manual {
-		autoStyle = telego.ButtonStyleSuccess
-	}
 	return &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{
 		row[:2], row[2:],
-		{
-			{Text: i18n.T(current, i18n.LanguageAuto), Style: autoStyle, CallbackData: "lang_auto"},
-			{Text: i18n.T(current, i18n.BtnBack), Style: telego.ButtonStylePrimary, CallbackData: "menu_back"},
-		},
+		{{Text: i18n.T(current, i18n.BtnBack), Style: telego.ButtonStyleDanger, CallbackData: "menu_back"}},
 	}}
 }
 
@@ -262,6 +255,79 @@ func renderCommands(lang i18n.Lang, botUsername string) string {
 	sb.WriteString("\n\n")
 	sb.WriteString(html.EscapeString(i18n.T(lang, i18n.HelpFooter)))
 	return sb.String()
+}
+
+// renderHelpRich is /help as a rich message with collapsible sections:
+// the old plain help was one long wall of text (Gabriel, 2026-12-29).
+// Commands, how to play, special cards, house rules and ranking each
+// fold away until tapped, in the user's language.
+func renderHelpRich(lang i18n.Lang, botUsername string) string {
+	mention := mentionOf(botUsername)
+	section := func(title string, body string) string {
+		return "<details><summary><b>" + html.EscapeString(title) + "</b></summary>" + body + "</details>"
+	}
+	paragraphs := func(keys ...i18n.Key) string {
+		var sb strings.Builder
+		for _, key := range keys {
+			fmt.Fprintf(&sb, "<p>%s</p>", i18n.T(lang, key))
+		}
+		return sb.String()
+	}
+	var commands strings.Builder
+	fmt.Fprintf(&commands, "<h3>%s</h3><ul>", html.EscapeString(i18n.T(lang, i18n.CommandsGroupTitle)))
+	for _, id := range groupCommandOrder {
+		fmt.Fprintf(&commands, "<li><code>%s</code> — %s</li>",
+			commandName(id), html.EscapeString(commandDescription(lang, id)))
+	}
+	commands.WriteString("</ul>")
+	fmt.Fprintf(&commands, "<h3>%s</h3><ul>", html.EscapeString(i18n.T(lang, i18n.CommandsPrivateTitle)))
+	fmt.Fprintf(&commands, "<li><code>/start</code> — %s</li>", html.EscapeString(i18n.T(lang, i18n.DescStartPrivate)))
+	for _, id := range []commandID{cmdRanking, cmdStats, cmdX1Hist, cmdHelp} {
+		fmt.Fprintf(&commands, "<li><code>%s</code> — %s</li>",
+			commandName(id), html.EscapeString(commandDescription(lang, id)))
+	}
+	commands.WriteString("</ul>")
+	example := "/join@" + strings.TrimPrefix(mention, "@")
+	fmt.Fprintf(&commands, "<p>%s %s</p>",
+		html.EscapeString(i18n.T(lang, i18n.CommandsGroupHint, example)),
+		html.EscapeString(i18n.T(lang, i18n.CommandsPrivateHint)))
+
+	var howto strings.Builder
+	fmt.Fprintf(&howto, "<p>%s</p>", i18n.T(lang, i18n.HowToIntro))
+	fmt.Fprintf(&howto, "<p>%s</p>", i18n.T(lang, i18n.HowToHand, mention, mention))
+	howto.WriteString(paragraphs(i18n.RuleGoal, i18n.RuleCards))
+
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "<h2>%s</h2><p>%s</p>",
+		html.EscapeString(i18n.T(lang, i18n.HelpTitle)),
+		html.EscapeString(i18n.T(lang, i18n.HelpIntro)))
+	sb.WriteString(section(i18n.T(lang, i18n.CommandsTitle), commands.String()))
+	sb.WriteString(section(i18n.T(lang, i18n.HowToTitle), howto.String()))
+	sb.WriteString(section(i18n.T(lang, i18n.HowToSpecialTitle), paragraphs(i18n.RuleEffects, i18n.RuleSwap)))
+	sb.WriteString(section(i18n.T(lang, i18n.HowToHouseTitle),
+		paragraphs(i18n.RuleDraw, i18n.RuleStacking, i18n.RuleBluff, i18n.RuleUno, i18n.RuleTime, i18n.RuleLimits)))
+	sb.WriteString(section(i18n.T(lang, i18n.HowToRankingTitle), paragraphs(i18n.RuleRanking)))
+	fmt.Fprintf(&sb, "<p>%s</p>", html.EscapeString(i18n.T(lang, i18n.HelpFooter)))
+	return sb.String()
+}
+
+// handleHelp sends /help rich with collapsible sections in the user's
+// language; if the rich send is refused, the same help goes as plain
+// text once — never duplicated.
+func (h *CommandHandler) handleHelp(ctx context.Context, chatID int64, lang i18n.Lang) {
+	sendCtx, cancel := context.WithTimeout(ctx, startRichSendLimit)
+	defer cancel()
+	_, err := h.bot.SendRichMessage(sendCtx, &telego.SendRichMessageParams{
+		ChatID:          telego.ChatID{ID: chatID},
+		RichMessage:     telego.InputRichMessage{HTML: renderHelpRich(lang, h.botUsername)},
+		ReplyParameters: replyParameters(ctx),
+	})
+	if err == nil {
+		return
+	}
+	h.logger.WarnContext(ctx, "help rich message failed, falling back to text",
+		"chat_id", chatID, "error", err.Error())
+	h.reply(ctx, chatID, RenderHelpLang(lang, h.botUsername), nil)
 }
 
 // renderLanguageRich is the language picker panel as a rich message.
@@ -442,26 +508,6 @@ func (h *CallbackHandler) editStartPanel(ctx context.Context, cq *telego.Callbac
 		makeStartButtons(lang, h.botUsername), true)
 }
 
-// manualLanguage reports the saved manual pick, if any.
-func (h *CallbackHandler) manualLanguage(ctx context.Context, userID int64) (i18n.Lang, bool) {
-	if h.langCache != nil {
-		if cached, ok := h.langCache.Load(userID); ok {
-			if lang, ok := cached.(i18n.Lang); ok {
-				return lang, true
-			}
-		}
-	}
-	if h.languages == nil {
-		return i18n.Default, false
-	}
-	code, found, err := h.languages.UserLanguage(ctx, userID)
-	if err != nil || !found {
-		return i18n.Default, false
-	}
-	lang, ok := i18n.Parse(code)
-	return lang, ok
-}
-
 // handleMenuCallback answers the /start help buttons in private chat by
 // editing the /start message itself into the rich panel: how to play,
 // commands, the language picker and back.
@@ -483,16 +529,14 @@ func (h *CallbackHandler) handleMenuCallback(ctx context.Context, cq *telego.Cal
 		h.editPanel(ctx, cq, renderCommandsRich(lang, h.botUsername),
 			renderCommands(lang, h.botUsername), makeBackButton(lang), false)
 	case "language":
-		_, manual := h.manualLanguage(ctx, cq.From.ID)
 		h.editPanel(ctx, cq, renderLanguageRich(lang), renderLanguageText(lang),
-			makeLanguageButtons(lang, manual), false)
+			makeLanguageButtons(lang), false)
 	case "back":
 		h.editStartPanel(ctx, cq, lang)
 	}
 }
 
-// handleLanguageCallback saves the language picked in the picker (or
-// clears it for Automatic, returning to Telegram detection) and edits
+// handleLanguageCallback saves the language picked in the picker and edits
 // the parent message back to /start in the effective language, so the
 // change is visible at once without a new message.
 func (h *CallbackHandler) handleLanguageCallback(ctx context.Context, cq *telego.CallbackQuery, code string) {
@@ -501,22 +545,6 @@ func (h *CallbackHandler) handleLanguageCallback(ctx context.Context, cq *telego
 			CallbackQueryID: cq.ID,
 			Text:            text,
 		})
-	}
-	if code == "auto" {
-		if h.languages != nil {
-			if err := h.languages.ClearUserLanguage(ctx, cq.From.ID); err != nil {
-				h.logger.WarnContext(ctx, "failed to clear user language", "user_id", cq.From.ID, "error", err.Error())
-			}
-		}
-		if h.langCache != nil {
-			h.langCache.Delete(cq.From.ID)
-		}
-		lang := i18n.Detect(cq.From.LanguageCode)
-		answer(i18n.T(lang, i18n.LanguageChanged))
-		if cq.Message != nil {
-			h.editStartPanel(ctx, cq, lang)
-		}
-		return
 	}
 	lang, ok := i18n.Parse(code)
 	if !ok {

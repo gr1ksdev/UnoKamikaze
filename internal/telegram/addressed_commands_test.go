@@ -59,12 +59,12 @@ func TestPrivateCommandsStillAllowBare(t *testing.T) {
 	for _, command := range []string{"/start", "/help"} {
 		h.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 1, Type: "private"}, From: &telego.User{ID: 1}, Text: command})
 	}
-	// /start is the rich welcome; /help is a text message.
-	if len(api.SentRichMessages) != 1 || len(api.SentMessages) != 1 {
+	// /start is the rich welcome; /help is rich too.
+	if len(api.SentRichMessages) != 2 || len(api.SentMessages) != 0 {
 		t.Fatal("private commands require username")
 	}
 	h.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 1, Type: "private"}, From: &telego.User{ID: 1}, Text: "/ajuda"})
-	if len(api.SentMessages) != 1 {
+	if len(api.SentMessages) != 0 || len(api.SentRichMessages) != 2 {
 		t.Fatal("Portuguese command alias was accepted in private chat")
 	}
 }

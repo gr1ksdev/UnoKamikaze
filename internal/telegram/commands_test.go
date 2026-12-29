@@ -248,8 +248,9 @@ func TestCommandHandler_FiltersAndAliases(t *testing.T) {
 		From: &telego.User{ID: 100, FirstName: "User", LanguageCode: "pt-br"},
 		Text: "/help@unokamikaze",
 	})
-	if !strings.Contains(mockAPI.LastSentMessage(), "UnoKamikaze — Comandos") {
-		t.Fatalf("expected help text in private chat, got: %s", mockAPI.LastSentMessage())
+	if len(mockAPI.SentRichMessages) == 0 ||
+		!strings.Contains(mockAPI.SentRichMessages[len(mockAPI.SentRichMessages)-1].RichMessage.HTML, "Ajuda") {
+		t.Fatalf("expected rich help in private chat, got: %+v", mockAPI.SentRichMessages)
 	}
 
 	// 6. /kill alias in group
@@ -324,11 +325,11 @@ func TestCommandHandler_PrivateStartAndHelp(t *testing.T) {
 	}
 
 	handler.HandleMessage(t.Context(), &telego.Message{Chat: private, From: user, Text: "/help"})
-	if len(mockAPI.SentMessages) != 1 {
-		t.Fatalf("expected one help message, got %d", len(mockAPI.SentMessages))
+	if len(mockAPI.SentRichMessages) != 2 || len(mockAPI.SentMessages) != 0 {
+		t.Fatalf("expected rich help message, rich=%d text=%d", len(mockAPI.SentRichMessages), len(mockAPI.SentMessages))
 	}
-	help := mockAPI.SentMessages[0].Text
-	for _, expected := range []string{"Comandos", "/newgame", "/x1new", "/importranking", "Regras", "@dynamicbot_42"} {
+	help := mockAPI.SentRichMessages[1].RichMessage.HTML
+	for _, expected := range []string{"Ajuda", "Comandos", "/newgame", "/x1new", "/importranking", "<details>", "dynamicbot_42"} {
 		if !strings.Contains(help, expected) {
 			t.Fatalf("help is missing %q: %s", expected, help)
 		}
@@ -373,11 +374,11 @@ func TestCommandHandler_ReplyMarkup_OmitsNull(t *testing.T) {
 		Text: "/help@unokamikaze",
 	})
 
-	if len(mockAPI.SentMessages) == 0 {
-		t.Fatalf("expected a message to be sent")
+	if len(mockAPI.SentRichMessages) == 0 {
+		t.Fatalf("expected a rich message to be sent")
 	}
 
-	lastParams := mockAPI.SentMessages[len(mockAPI.SentMessages)-1]
+	lastParams := mockAPI.SentRichMessages[len(mockAPI.SentRichMessages)-1]
 	if lastParams.ReplyMarkup != nil {
 		t.Errorf("expected ReplyMarkup to be nil, got: %#v", lastParams.ReplyMarkup)
 	}

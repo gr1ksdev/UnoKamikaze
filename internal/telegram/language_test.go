@@ -42,16 +42,6 @@ func (f *fakeLanguageStore) SetUserLanguage(_ context.Context, userID int64, lan
 	return nil
 }
 
-func (f *fakeLanguageStore) ClearUserLanguage(_ context.Context, userID int64) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.err != nil {
-		return f.err
-	}
-	delete(f.saved, userID)
-	return nil
-}
-
 func newLanguageHandlers(api *mockBotAPI, store LanguageStore) (*CommandHandler, *CallbackHandler) {
 	svc, _ := game.NewService()
 	renderer := NewRenderer(NewUserCache(100))
@@ -172,15 +162,22 @@ func TestLanguagePickerSavesAndEditsStart(t *testing.T) {
 			flags = append(flags, button.Text+"|"+button.CallbackData+"|"+button.Style)
 		}
 	}
-	// No manual pick yet: Automatic green, detected language blue.
+	// No Automatic button: only the four languages, current (detected
+	// pt) green, the others blue, back red (danger).
 	joined := strings.Join(flags, "\n")
-	if !strings.Contains(joined, "lang_auto|"+telego.ButtonStyleSuccess) {
-		t.Fatalf("automatic must be green without a manual pick: %v", flags)
+	if strings.Contains(joined, "lang_auto") || strings.Contains(joined, "Automático") {
+		t.Fatalf("automatic button must not exist: %v", flags)
 	}
-	for _, code := range []string{"lang_en", "lang_pt", "lang_es", "lang_ru"} {
+	if !strings.Contains(joined, "lang_pt|"+telego.ButtonStyleSuccess) {
+		t.Fatalf("current language must be green: %v", flags)
+	}
+	for _, code := range []string{"lang_en", "lang_es", "lang_ru"} {
 		if !strings.Contains(joined, code+"|"+telego.ButtonStylePrimary) {
 			t.Fatalf("%s must be blue: %v", code, flags)
 		}
+	}
+	if !strings.Contains(joined, "menu_back|"+telego.ButtonStyleDanger) {
+		t.Fatalf("back must be danger: %v", flags)
 	}
 	for _, want := range []string{"🇬🇧", "🇧🇷", "🇪🇸", "🇷🇺", "lang_en", "lang_pt", "lang_es", "lang_ru"} {
 		if !strings.Contains(strings.Join(flags, "\n"), want) {
@@ -239,8 +236,9 @@ func TestMenuButtonsAnswerInUserLanguage(t *testing.T) {
 	}
 	for _, edit := range api.EditedMessages {
 		if edit.ReplyMarkup == nil || len(edit.ReplyMarkup.InlineKeyboard) != 1 ||
-			edit.ReplyMarkup.InlineKeyboard[0][0].CallbackData != "menu_back" {
-			t.Fatalf("panel missing back button: %+v", edit.ReplyMarkup)
+			edit.ReplyMarkup.InlineKeyboard[0][0].CallbackData != "menu_back" ||
+			edit.ReplyMarkup.InlineKeyboard[0][0].Style != telego.ButtonStyleDanger {
+			t.Fatalf("panel missing danger back button: %+v", edit.ReplyMarkup)
 		}
 	}
 }
@@ -379,8 +377,10 @@ func TestDetectionFollowsTelegramAndIsNotPersisted(t *testing.T) {
 	}
 }
 
-// Automatic clears a manual pick and returns to Telegram detection.
-func TestLanguageAutoClearsManualPick(t *testing.T) {
+// There is no Automatic button: a stale lang_auto callback from an old
+// message must not clear a manual pick, and without a manual pick the
+// hidden automatic default follows the Telegram language.
+func TestNoAutomaticButtonAndHiddenDefaultFollowsTelegram(t *testing.T) {
 	api := newMockBotAPI()
 	store := &fakeLanguageStore{saved: map[int64]string{7: "pt"}}
 	cmd, cb := newLanguageHandlers(api, store)
@@ -390,17 +390,56 @@ func TestLanguageAutoClearsManualPick(t *testing.T) {
 	cb.HandleCallback(context.Background(), &telego.CallbackQuery{
 		ID: "1", From: user, Message: message, Data: "lang_auto",
 	})
-	if _, ok := store.saved[7]; ok {
-		t.Fatalf("manual pick not cleared: %+v", store.saved)
+	if store.saved[7] != "pt" {
+		t.Fatalf("stale lang_auto must not clear the manual pick: %+v", store.saved)
 	}
-	if len(api.EditedMessages) != 1 ||
-		!strings.Contains(api.EditedMessages[0].RichMessage.HTML, "Welcome to UnoKamikaze") {
-		t.Fatalf("auto must edit back to detected-language /start: %+v", api.EditedMessages)
+	if len(api.EditedMessages) != 0 {
+		t.Fatalf("stale lang_auto must not edit: %+v", api.EditedMessages)
 	}
-	// And detection keeps following the app language afterwards.
-	privateStart(cmd, &telego.User{ID: 7, FirstName: "Ana", LanguageCode: "ru"})
+	// User 8 never picked: hidden automatic follows the app language.
+	privateStart(cmd, &telego.User{ID: 8, FirstName: "Bia", LanguageCode: "en"})
+	privateStart(cmd, &telego.User{ID: 8, FirstName: "Bia", LanguageCode: "ru"})
+	if len(store.saved) != 1 {
+		t.Fatalf("detection must not be persisted: %+v", store.saved)
+	}
 	last := api.SentRichMessages[len(api.SentRichMessages)-1]
 	if !strings.Contains(last.RichMessage.HTML, "Добро пожаловать") {
-		t.Fatalf("detection after auto ignored: %s", last.RichMessage.HTML)
+		t.Fatalf("hidden automatic did not follow Telegram: %s", last.RichMessage.HTML)
+	}
+}
+
+// /help is rich with collapsible sections in the user language, and a
+// refused rich send falls back to one plain-text help, never duplicated.
+func TestHelpRichCollapsibleAndFallback(t *testing.T) {
+	api := newMockBotAPI()
+	cmd, _ := newLanguageHandlers(api, &fakeLanguageStore{})
+	cmd.HandleMessage(context.Background(), &telego.Message{
+		MessageID: 1,
+		Chat:      telego.Chat{ID: 7, Type: "private"},
+		From:      &telego.User{ID: 7, FirstName: "Ana", LanguageCode: "en"},
+		Text:      "/help",
+	})
+	if len(api.SentRichMessages) != 1 || len(api.SentMessages) != 0 {
+		t.Fatalf("help must be one rich message: rich=%d text=%d", len(api.SentRichMessages), len(api.SentMessages))
+	}
+	html := api.SentRichMessages[0].RichMessage.HTML
+	for _, want := range []string{"Help", "<details>", "Commands", "How to play", "Special cards", "House rules", "/newgame"} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("rich help missing %q: %s", want, html)
+		}
+	}
+	if strings.Count(html, "<details>") < 5 {
+		t.Fatalf("rich help sections must collapse: %s", html)
+	}
+
+	api.SendRichMessageErr = errors.New("rich refused")
+	cmd.HandleMessage(context.Background(), &telego.Message{
+		MessageID: 2,
+		Chat:      telego.Chat{ID: 7, Type: "private"},
+		From:      &telego.User{ID: 7, FirstName: "Ana", LanguageCode: "en"},
+		Text:      "/help",
+	})
+	if len(api.SentMessages) != 1 || !strings.Contains(api.SentMessages[0].Text, "Commands") {
+		t.Fatalf("fallback must be one text help: %+v", api.SentMessages)
 	}
 }

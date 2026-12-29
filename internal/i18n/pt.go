@@ -35,6 +35,8 @@ var catalogPT = map[Key]string{
 	CommandsGroupHint:   "Em grupos, mencionar o bot: %s.",
 	CommandsPrivateHint: "No privado, o sufixo é opcional.",
 	HelpFooter:          "🇧🇷 Esta é uma versão brasileira desenvolvida em Go (Golang), baseada no @unopybot.",
+	HelpTitle:           "❓ Ajuda",
+	HelpIntro:           "Toque numa seção para abrir. Comandos, regras e ranking ficam recolhidos até você precisar.",
 
 	LanguageTitle:   "🌐 Idioma",
 	LanguagePrompt:  "Escolha o idioma do bot para você:",
@@ -46,7 +48,6 @@ var catalogPT = map[Key]string{
 	HowToRankingTitle:    "Ranking e pontos",
 	CommandsGroupTitle:   "No grupo",
 	CommandsPrivateTitle: "No privado",
-	LanguageAuto:         "🌐 Automático (Telegram)",
 	RankingMonthTitle:    "🏆 Ranking de %s",
 	RankingGroupTitle:    "🏆 Ranking do grupo",
 	RankingYourTitle:     "🏆 Seus rankings",

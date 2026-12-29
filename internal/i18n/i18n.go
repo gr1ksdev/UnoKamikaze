@@ -113,6 +113,8 @@ const (
 	CommandsGroupHint   Key = "commands_group_hint" // %s = example command
 	CommandsPrivateHint Key = "commands_private_hint"
 	HelpFooter          Key = "help_footer"
+	HelpTitle           Key = "help_title"
+	HelpIntro           Key = "help_intro"
 
 	LanguageTitle   Key = "language_title"
 	LanguagePrompt  Key = "language_prompt"
@@ -126,8 +128,6 @@ const (
 
 	CommandsGroupTitle   Key = "commands_group_title"
 	CommandsPrivateTitle Key = "commands_private_title"
-
-	LanguageAuto Key = "language_auto"
 
 	RankingMonthTitle    Key = "ranking_month_title" // %s = month name
 	RankingGroupTitle    Key = "ranking_group_title"
@@ -197,10 +197,10 @@ var Keys = []Key{
 	HowToTitle, HowToIntro, HowToHand,
 	RulesTitle, RuleGoal, RuleCards, RuleDraw, RuleEffects, RuleStacking,
 	RuleBluff, RuleSwap, RuleUno, RuleTime, RuleLimits, RuleRanking,
-	CommandsTitle, CommandsGroupHint, CommandsPrivateHint, HelpFooter,
+	CommandsTitle, CommandsGroupHint, CommandsPrivateHint, HelpFooter, HelpTitle, HelpIntro,
 	LanguageTitle, LanguagePrompt, LanguageChanged,
 	BtnBack, HowToSpecialTitle, HowToHouseTitle, HowToRankingTitle,
-	CommandsGroupTitle, CommandsPrivateTitle, LanguageAuto,
+	CommandsGroupTitle, CommandsPrivateTitle,
 	RankingMonthTitle, RankingGroupTitle, RankingYourTitle,
 	RankingPlayerCol, RankingGroupCol, RankingPointsCol, RankingPtsCol,
 	RankingTotal, RankingPlacement, RankingVictory,

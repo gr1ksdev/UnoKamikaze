@@ -30,7 +30,7 @@ func TestCommandResponsesMarkTheCommand(t *testing.T) {
 		From:      &telego.User{ID: 2, FirstName: "Bob"},
 		Text:      "/help@unokamikaze",
 	})
-	reply = api.SentMessages[len(api.SentMessages)-1].ReplyParameters
+	reply = api.SentRichMessages[len(api.SentRichMessages)-1].ReplyParameters
 	if reply == nil || reply.MessageID != 456 {
 		t.Fatalf("/help reply = %+v, want reply to 456", reply)
 	}

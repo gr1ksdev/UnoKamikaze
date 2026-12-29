@@ -34,6 +34,8 @@ var catalogRU = map[Key]string{
 	CommandsGroupHint:   "В группах упоминайте бота: %s.",
 	CommandsPrivateHint: "В личном чате суффикс необязателен.",
 	HelpFooter:          "🇧🇷 Бразильская версия, разработанная на Go (Golang), на основе @unopybot.",
+	HelpTitle:           "❓ Помощь",
+	HelpIntro:           "Нажмите на раздел, чтобы открыть. Команды, правила и рейтинг свёрнуты, пока не понадобятся.",
 
 	LanguageTitle:   "🌐 Язык",
 	LanguagePrompt:  "Выберите язык бота для себя:",
@@ -45,7 +47,6 @@ var catalogRU = map[Key]string{
 	HowToRankingTitle:    "Рейтинг и очки",
 	CommandsGroupTitle:   "В группе",
 	CommandsPrivateTitle: "В личных сообщениях",
-	LanguageAuto:         "🌐 Автоматически (Telegram)",
 	RankingMonthTitle:    "🏆 Рейтинг за %s",
 	RankingGroupTitle:    "🏆 Рейтинг группы",
 	RankingYourTitle:     "🏆 Ваши рейтинги",
