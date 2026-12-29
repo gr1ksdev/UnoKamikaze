@@ -12,6 +12,7 @@ import (
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/rankingimport"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/mymmrac/telego"
@@ -33,6 +34,11 @@ type CallbackHandler struct {
 	observedCache  *observedUserCache
 	ensuredChats   *sync.Map
 	botUsername    string
+	languages      LanguageStore
+	langCache      *sync.Map
+	// startSender re-sends the private /start after a language change;
+	// wired to CommandHandler.sendStart in New.
+	startSender func(ctx context.Context, chatID int64, lang i18n.Lang)
 }
 
 func (h *CallbackHandler) SetGroupsService(s *groups.Service) {
@@ -84,6 +90,10 @@ func (h *CallbackHandler) HandleCallback(ctx context.Context, cq *telego.Callbac
 	}
 
 	switch {
+	case strings.HasPrefix(data, "menu_"):
+		h.handleMenuCallback(ctx, cq, strings.TrimPrefix(data, "menu_"))
+	case strings.HasPrefix(data, "lang_"):
+		h.handleLanguageCallback(ctx, cq, strings.TrimPrefix(data, "lang_"))
 	case strings.HasPrefix(data, "start_"):
 		h.handleStartCallback(ctx, cq, strings.TrimPrefix(data, "start_"))
 	case strings.HasPrefix(data, "x1enter_"):

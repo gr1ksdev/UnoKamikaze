@@ -1,6 +1,6 @@
 # UnoKamikaze — Estado do projeto
 
-Revisão: **2026-12-21**. Produção é a branch `main`; o desenvolvimento
+Revisão: **2026-12-29**. Produção é a branch `main`; o desenvolvimento
 acontece na `dev`. A antiga branch `v3` não existe mais — "v3" abaixo é o
 nome histórico da linha de produto (bot de Telegram puro), não uma branch.
 O workflow único `container.yml` publica `:lts`/`:latest` a partir da
@@ -10,8 +10,14 @@ Na `dev`, ainda não promovidos à `main`: lane FIFO por chat, carta de
 trocar de mão configurável (global/grupo, `/swap` do dono, migration 0018),
 rate limiter global de envios, narrador que chama decisões pelo nome,
 lobby enxuto, `/start` por jogador inscrito, pacote de fluidez (batch de
-resultados, caches com TTL, pool explícito, grito de UNO sem reação) e
-logs de diagnóstico do inline.
+resultados, caches com TTL, pool explícito, grito de UNO sem reação),
+logs de diagnóstico do inline, ranking de grupo em tabela rica
+(`/ranking` e fim de partida) e porta de entrada multilíngue: `/start`
+privado rico com foto e botões (ajuda, comandos, idioma — sem comando
+de idioma), textos de entrada em inglês/português/espanhol/russo pelo
+idioma do usuário (inglês é o padrão; escolha salva, migration 0019) e
+menus de comandos por idioma. Mensagens do jogo seguem em português
+(fase seguinte).
 
 ---
 

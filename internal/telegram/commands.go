@@ -9,6 +9,7 @@ import (
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 	"github.com/gr1ksdev/UnoKamikaze/internal/rankingimport"
 	"github.com/gr1ksdev/UnoKamikaze/internal/statscard"
@@ -52,6 +53,8 @@ type CommandHandler struct {
 	x1Repo         x1.Repository
 	x1Tracker      *x1Tracker
 	knownUsers     groups.UserRepository
+	languages      LanguageStore
+	langCache      *sync.Map
 	observedCache  *observedUserCache
 	ensuredChats   sync.Map
 	finalize       func(context.Context, game.Outcome) func()
@@ -139,19 +142,6 @@ func makeGameButtons(view game.PublicGameView) *telego.InlineKeyboardMarkup {
 				},
 			},
 		},
-	}
-}
-
-func makePrivateStartButtons(botUsername string) *telego.InlineKeyboardMarkup {
-	username := strings.TrimPrefix(strings.TrimSpace(botUsername), "@")
-	if username == "" {
-		return nil
-	}
-	return &telego.InlineKeyboardMarkup{
-		InlineKeyboard: [][]telego.InlineKeyboardButton{{{
-			Text: "➕ Adicionar a um grupo",
-			URL:  fmt.Sprintf("https://t.me/%s?startgroup=true", username),
-		}}},
 	}
 }
 
@@ -327,11 +317,12 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 	actorID := uno.PlayerID(msg.From.ID)
 	chatID := game.ChatID(msg.Chat.ID)
 
-	// Private chats have no group setting: Portuguese spelling is the default.
+	// Private chats follow the user's language: saved choice first,
+	// then the Telegram language_code, English by default.
 	if !isGroup {
 		// /start is a Telegram convention and stays universal in private.
 		if cmdName == "start" {
-			h.reply(ctx, msg.Chat.ID, h.renderer.RenderWelcome(h.botUsername), makePrivateStartButtons(h.botUsername))
+			h.handlePrivateStart(ctx, msg)
 			return
 		}
 		id, ok := resolveCommand(cmdName)
@@ -340,7 +331,7 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 		}
 		switch id {
 		case cmdHelp:
-			h.reply(ctx, msg.Chat.ID, h.renderer.RenderHelp(h.botUsername), nil)
+			h.reply(ctx, msg.Chat.ID, RenderHelpLang(h.languageFor(ctx, msg.From), h.botUsername), nil)
 		case cmdRanking:
 			h.handlePrivateRanking(ctx, msg.Chat.ID, int64(actorID))
 		case cmdStats:
@@ -350,7 +341,7 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 		case cmdSwap:
 			h.handleSwapGlobal(ctx, msg, fields)
 		default:
-			h.reply(ctx, msg.Chat.ID, fmt.Sprintf("⚠️ Este comando só pode ser utilizado em grupos. Adicione o bot a um grupo para jogar!\n\nUse %s para mais instruções.", commandName(cmdHelp)), nil)
+			h.reply(ctx, msg.Chat.ID, i18n.T(h.languageFor(ctx, msg.From), i18n.GroupOnlyWarning, commandName(cmdHelp)), nil)
 		}
 		return
 	}
@@ -423,7 +414,7 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 	case cmdImportRanking:
 		h.handleImportRanking(ctx, msg)
 	case cmdHelp:
-		h.reply(ctx, int64(msg.Chat.ID), h.renderer.RenderHelp(h.botUsername), nil)
+		h.reply(ctx, int64(msg.Chat.ID), RenderHelpLang(h.languageFor(ctx, msg.From), h.botUsername), nil)
 	}
 }
 

@@ -236,7 +236,7 @@ func TestCommandHandler_FiltersAndAliases(t *testing.T) {
 	// 5. Private chat /help vs /newgame
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: 100, Type: "private"},
-		From: &telego.User{ID: 100, FirstName: "User"},
+		From: &telego.User{ID: 100, FirstName: "User", LanguageCode: "pt-br"},
 		Text: "/newgame@unokamikaze",
 	})
 	if !strings.Contains(mockAPI.LastSentMessage(), "Este comando só pode ser utilizado em grupos") {
@@ -245,7 +245,7 @@ func TestCommandHandler_FiltersAndAliases(t *testing.T) {
 
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: 100, Type: "private"},
-		From: &telego.User{ID: 100, FirstName: "User"},
+		From: &telego.User{ID: 100, FirstName: "User", LanguageCode: "pt-br"},
 		Text: "/help@unokamikaze",
 	})
 	if !strings.Contains(mockAPI.LastSentMessage(), "UnoKamikaze — Comandos") {
@@ -292,56 +292,45 @@ func TestCommandHandler_PrivateStartAndHelp(t *testing.T) {
 	svc, _ := game.NewService()
 	handler := NewCommandHandler(mockAPI, svc, NewRenderer(NewUserCache(100)), NewTokenStore(100, 10, time.Now, nil), "DynamicBot_42", nil)
 	private := telego.Chat{ID: 100, Type: "private"}
-	user := &telego.User{ID: 100, FirstName: "User"}
+	user := &telego.User{ID: 100, FirstName: "User", LanguageCode: "pt-br"}
 
 	handler.HandleMessage(t.Context(), &telego.Message{Chat: private, From: user, Text: "/start"})
-	if len(mockAPI.SentMessages) != 1 {
-		t.Fatalf("expected one welcome message, got %d", len(mockAPI.SentMessages))
+	if len(mockAPI.SentRichMessages) != 1 {
+		t.Fatalf("expected one rich welcome message, got %d", len(mockAPI.SentRichMessages))
 	}
-	welcome := mockAPI.SentMessages[0]
+	welcome := mockAPI.SentRichMessages[0].RichMessage.HTML
 	for _, expected := range []string{
+		"tg://photo?id=thumb",
 		"Bem-vindo ao UnoKamikaze",
-		"Siga estes passos:",
 		"/newgame",
 		"/join",
 		"/start",
-		"@dynamicbot_42",
-		"via @dynamicbot_42",
-		"/x1new",
-		"/x1history",
-		"/importranking",
-		"Comandos do responsável pela partida",
-		"Regras",
 	} {
-		if !strings.Contains(welcome.Text, expected) {
-			t.Fatalf("welcome is missing %q: %s", expected, welcome.Text)
+		if !strings.Contains(welcome, expected) {
+			t.Fatalf("welcome is missing %q: %s", expected, welcome)
 		}
 	}
-	for _, forbidden := range []string{"V2", "Golang", "desenvolvida em Go", "bot Python"} {
-		if strings.Contains(welcome.Text, forbidden) {
-			t.Fatalf("welcome contains %q: %s", forbidden, welcome.Text)
+	for _, forbidden := range []string{"V2", "Golang", "desenvolvida em Go", "bot Python", "Kamikaze</"} {
+		if strings.Contains(welcome, forbidden) {
+			t.Fatalf("welcome exposed %q: %s", forbidden, welcome)
 		}
 	}
-	markup, ok := welcome.ReplyMarkup.(*telego.InlineKeyboardMarkup)
-	if !ok || markup == nil || len(markup.InlineKeyboard) != 1 || len(markup.InlineKeyboard[0]) != 1 {
-		t.Fatalf("unexpected welcome keyboard: %#v", welcome.ReplyMarkup)
+	markup, ok := mockAPI.SentRichMessages[0].ReplyMarkup.(*telego.InlineKeyboardMarkup)
+	if !ok || markup == nil || len(markup.InlineKeyboard) != 3 {
+		t.Fatalf("welcome buttons missing: %+v", mockAPI.SentRichMessages[0].ReplyMarkup)
 	}
-	button := markup.InlineKeyboard[0][0]
-	if button.Text != "➕ Adicionar a um grupo" || button.URL != "https://t.me/dynamicbot_42?startgroup=true" {
-		t.Fatalf("unexpected add-to-group button: %#v", button)
+	if !strings.Contains(markup.InlineKeyboard[0][0].URL, "dynamicbot_42?startgroup=true") {
+		t.Fatalf("add-to-group button wrong: %+v", markup.InlineKeyboard[0][0])
 	}
 
 	handler.HandleMessage(t.Context(), &telego.Message{Chat: private, From: user, Text: "/help"})
-	if len(mockAPI.SentMessages) != 2 {
-		t.Fatalf("expected help response, got %d messages", len(mockAPI.SentMessages))
+	if len(mockAPI.SentMessages) != 1 {
+		t.Fatalf("expected one help message, got %d", len(mockAPI.SentMessages))
 	}
-	help := mockAPI.SentMessages[1]
-	if help.ReplyMarkup != nil {
-		t.Fatalf("help should not repeat the start keyboard: %#v", help.ReplyMarkup)
-	}
-	for _, expected := range []string{"<blockquote>", "</blockquote>", "<b>/newgame</b>", "<b>/reset</b>", "@dynamicbot_42", "versão brasileira", "Go (Golang)", "@unopybot"} {
-		if !strings.Contains(help.Text, expected) {
-			t.Fatalf("help is missing %q: %s", expected, help.Text)
+	help := mockAPI.SentMessages[0].Text
+	for _, expected := range []string{"Comandos", "/newgame", "/x1new", "/importranking", "Regras", "@dynamicbot_42"} {
+		if !strings.Contains(help, expected) {
+			t.Fatalf("help is missing %q: %s", expected, help)
 		}
 	}
 }
@@ -380,7 +369,7 @@ func TestCommandHandler_ReplyMarkup_OmitsNull(t *testing.T) {
 	// Trigger a message without markup (e.g., /help)
 	cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: 100, Type: "private"},
-		From: &telego.User{ID: 100, FirstName: "User"},
+		From: &telego.User{ID: 100, FirstName: "User", LanguageCode: "pt-br"},
 		Text: "/help@unokamikaze",
 	})
 

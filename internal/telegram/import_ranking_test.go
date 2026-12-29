@@ -229,7 +229,7 @@ func TestImportRanking_PermissionsAndPrivateChat(t *testing.T) {
 	// Private chat rejected
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: 55, Type: "private"},
-		From: &telego.User{ID: 55, FirstName: "Alice"},
+		From: &telego.User{ID: 55, FirstName: "Alice", LanguageCode: "pt-br"},
 		Text: "/importranking",
 	})
 	if !strings.Contains(h.api.LastSentMessage(), "só pode ser utilizado em grupos") {

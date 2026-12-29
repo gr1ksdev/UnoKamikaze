@@ -13,7 +13,7 @@ No grupo, mencione o bot: `/newgame@SeuBot`. No privado, não precisa.
 |---|---|
 | `/newgame` | Cria uma partida |
 | `/join` | Entra na partida |
-| `/start` | Inicia a partida; no privado, apresenta o bot |
+| `/start` | Inicia a partida; no privado, apresenta o bot (foto, ajuda e idioma pelo botão) |
 | `/leave` | Sai da partida |
 | `/close` · `/open` | Fecha ou abre a entrada de novos jogadores |
 | `/kill` | Cancela a partida |

@@ -16,10 +16,10 @@ func TestCommandResponsesMarkTheCommand(t *testing.T) {
 		From:      &telego.User{ID: 1, FirstName: "Ana"},
 		Text:      "/start",
 	})
-	if len(api.SentMessages) != 1 {
-		t.Fatalf("sent %d messages, want 1", len(api.SentMessages))
+	if len(api.SentRichMessages) != 1 {
+		t.Fatalf("sent %d rich messages, want 1", len(api.SentRichMessages))
 	}
-	reply := api.SentMessages[0].ReplyParameters
+	reply := api.SentRichMessages[0].ReplyParameters
 	if reply == nil || reply.MessageID != 123 || !reply.AllowSendingWithoutReply {
 		t.Fatalf("/start reply = %+v, want reply to 123", reply)
 	}

@@ -149,25 +149,27 @@ func TestRankingCommandSharedRendererIsolationAndNoAdmin(t *testing.T) {
 	})})
 	for _, id := range []int64{-1, -2, -3} {
 		b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: id, Type: "supergroup"}, From: &telego.User{ID: 999, FirstName: "Membro"}, Text: "/ranking@unokamikaze"})
-		text := api.LastSentMessage()
 		switch id {
 		case -1:
-			if text != "🏆 Ranking do grupo · Outubro\n\n🥇 Ana histórica · 15,00 pts" {
-				t.Fatal(text)
+			html := api.SentRichMessages[len(api.SentRichMessages)-1].RichMessage.HTML
+			if !strings.Contains(html, "🏆 Ranking de outubro") || !strings.Contains(html, "Ana histórica") || !strings.Contains(html, "<b>15,0</b>") {
+				t.Fatal(html)
 			}
 		case -2:
-			if text != "🏆 Ranking do grupo · Outubro\n\nAinda não há partidas pontuadas neste mês." {
-				t.Fatal(text)
+			html := api.SentRichMessages[len(api.SentRichMessages)-1].RichMessage.HTML
+			if !strings.Contains(html, "🏆 Ranking de outubro") || !strings.Contains(html, "Ainda não há partidas pontuadas neste mês.") {
+				t.Fatal(html)
 			}
 		case -3:
+			text := api.LastSentMessage()
 			if !strings.Contains(text, "Não foi possível") || strings.Contains(text, "Ainda não há") {
 				t.Fatal(text)
 			}
 		}
 	}
 	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 999, Type: "private"}, From: &telego.User{ID: 999}, Text: "/ranking@unokamikaze"})
-	if calls != 3 || len(api.SentRichMessages) != 1 ||
-		!strings.Contains(api.SentRichMessages[0].RichMessage.HTML, "Você ainda não possui partidas pontuadas neste mês.") {
+	if calls != 3 || len(api.SentRichMessages) != 3 ||
+		!strings.Contains(api.SentRichMessages[2].RichMessage.HTML, "Você ainda não possui partidas pontuadas neste mês.") {
 		t.Fatalf("expected empty private monthly ranking as rich, got %+v", api.SentRichMessages)
 	}
 }
@@ -208,12 +210,14 @@ func TestPostCommitRankingReadsUpdatedHistoryAndMatchesCommand(t *testing.T) {
 		t.Fatal("no notification")
 	}
 	notify()
-	if len(api.SentMessages) != 2 || !strings.Contains(api.SentMessages[0].Text, "🏁 Partida encerrada") || !strings.Contains(api.SentMessages[1].Text, "Ana histórica · 20,00 pts") {
-		t.Fatal(api.SentMessages)
+	if len(api.SentMessages) != 1 || !strings.Contains(api.SentMessages[0].Text, "🏁 Partida encerrada") ||
+		len(api.SentRichMessages) != 1 || !strings.Contains(api.SentRichMessages[0].RichMessage.HTML, "Ana histórica") ||
+		!strings.Contains(api.SentRichMessages[0].RichMessage.HTML, "<b>20,0</b>") {
+		t.Fatal(api.SentMessages, api.SentRichMessages)
 	}
-	automatic := api.SentMessages[1].Text
+	automatic := api.SentRichMessages[0].RichMessage.HTML
 	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 42, Type: "group"}, From: &telego.User{ID: 999}, Text: "/ranking@unokamikaze"})
-	if api.LastSentMessage() != automatic || reads != 2 {
+	if len(api.SentRichMessages) != 2 || api.SentRichMessages[1].RichMessage.HTML != automatic || reads != 2 {
 		t.Fatal("different command renderer")
 	}
 	// Failed and duplicate commits never consult or announce a fresh ranking.
@@ -249,14 +253,15 @@ func TestInlineScoredClosureSendsExactlyResultAndRanking(t *testing.T) {
 	}
 	b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: token, From: telego.User{ID: int64(view.CurrentTurn), FirstName: "João <&>"}})
 	flushChat(t, b, view.ChatID)
-	if len(api.SentMessages) != 2 {
-		t.Fatalf("expected two independent messages: %+v", api.SentMessages)
+	if len(api.SentMessages) != 1 || len(api.SentRichMessages) != 1 {
+		t.Fatalf("expected result message plus rich ranking: %+v %+v", api.SentMessages, api.SentRichMessages)
 	}
 	if !strings.HasPrefix(api.SentMessages[0].Text, "🏁 Partida encerrada\n\n🥇") || !strings.Contains(api.SentMessages[0].Text, "+10,00 pts") {
 		t.Fatal(api.SentMessages[0].Text)
 	}
-	if api.SentMessages[1].Text != "🏆 Ranking do grupo · Setembro\n\n🥇 Histórico · 5 pts" {
-		t.Fatal(api.SentMessages[1].Text)
+	if html := api.SentRichMessages[0].RichMessage.HTML; !strings.Contains(html, "🏆 Ranking de setembro") ||
+		!strings.Contains(html, "🥇") || !strings.Contains(html, "Histórico") || !strings.Contains(html, "<b>5</b>") {
+		t.Fatal(html)
 	}
 	for _, msg := range api.SentMessages {
 		if msg.ParseMode != "HTML" || msg.ReplyMarkup != nil {

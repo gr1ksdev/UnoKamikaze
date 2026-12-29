@@ -11,7 +11,7 @@ type mockBotAPI struct {
 	mu sync.Mutex
 
 	GetMeCalls         int
-	MeUser             *telego.User
+	MeUser             *telego.BotFullInfo
 	MeErr              error
 	WebhookInfo        *telego.WebhookInfo
 	WebhookErr         error
@@ -60,7 +60,7 @@ type mockBotAPI struct {
 
 func newMockBotAPI() *mockBotAPI {
 	return &mockBotAPI{
-		MeUser: &telego.User{
+		MeUser: &telego.BotFullInfo{
 			ID:                    12345,
 			FirstName:             "UnoKamikaze",
 			Username:              "unokamikaze",
@@ -75,7 +75,7 @@ func newMockBotAPI() *mockBotAPI {
 	}
 }
 
-func (m *mockBotAPI) GetMe(ctx context.Context) (*telego.User, error) {
+func (m *mockBotAPI) GetMe(ctx context.Context) (*telego.BotFullInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.GetMeCalls++

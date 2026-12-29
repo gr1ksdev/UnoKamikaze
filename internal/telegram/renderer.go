@@ -9,6 +9,7 @@ import (
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 )
@@ -508,38 +509,16 @@ func writeRulesBlock(sb *strings.Builder) {
 	sb.WriteString("</blockquote>")
 }
 
+// RenderHelp is the Portuguese help, kept for group surfaces that have
+// no user language yet.
 func (r *Renderer) RenderHelp(botUsername string) string {
-	var sb strings.Builder
-	sb.WriteString("📖 <b>UnoKamikaze — Comandos</b>\n\n<blockquote>")
-	sb.WriteString("<b>/start</b> — Mostra a apresentação do bot no privado.\n")
-	orders := []commandID{cmdNew, cmdJoin, cmdClose, cmdOpen, cmdStart, cmdState, cmdRanking, cmdStats, cmdLeave, cmdSkip, cmdKick, cmdKill, cmdReset, cmdConfig, cmdImportRanking, cmdX1New, cmdX1Hist, cmdHelp}
-	for _, id := range orders {
-		sb.WriteString(fmt.Sprintf("<b>%s</b> — %s\n", commandName(id), commandDescriptions[id]))
-	}
-	sb.WriteString("</blockquote>\n\n")
+	return RenderHelpLang(i18n.PT, botUsername)
+}
 
-	sb.WriteString("Em grupos, mencionar o bot: ")
-	if botUsername != "" {
-		sb.WriteString(fmt.Sprintf("/join@%s. ", html.EscapeString(strings.TrimPrefix(botUsername, "@"))))
-	} else {
-		sb.WriteString("/join@seubot. ")
-	}
-	sb.WriteString("No privado, o sufixo é opcional.\n\n")
-
-	sb.WriteString("<b>Como jogar:</b> toque em 🃏 <b>Suas cartas</b> ou digite ")
-	if botUsername != "" {
-		sb.WriteString(fmt.Sprintf("@%s. ", html.EscapeString(strings.TrimPrefix(botUsername, "@"))))
-	} else {
-		sb.WriteString("@seubot. ")
-	}
-	sb.WriteString("Sua mão aparece no menu inline — cartas jogáveis em cor, as demais em cinza. ")
-	sb.WriteString("O grupo vê a jogada e <code>Vez de: Fulano</code>; use /state para o estado completo.\n\n")
-
-	writeRulesBlock(&sb)
-	sb.WriteString("\n\n")
-
-	sb.WriteString("🇧🇷 Esta é uma versão brasileira desenvolvida em Go (Golang), baseada no @unopybot.")
-	return sb.String()
+// RenderHelpLang is /help in the user's language: command list first,
+// then how to play with the full rules.
+func RenderHelpLang(lang i18n.Lang, botUsername string) string {
+	return renderCommands(lang, botUsername) + "\n\n" + renderHowTo(lang, botUsername)
 }
 
 func groupRankingSummary(system groups.RankingSystem) (string, string) {

@@ -2,7 +2,29 @@
 // Embedding keeps the runtime image free of filesystem dependencies.
 package assets
 
-import _ "embed"
+import (
+	_ "embed"
+	"encoding/base64"
+	"strings"
+)
+
+// StartThumb is the cover image of the private /start rich message
+// (1280x720 JPEG, approved 2026-12-29). It is stored base64-encoded so
+// the repository write route, which only carries UTF-8 text, can ship
+// it; decoding happens once at startup.
+//
+//go:embed start/thumb.jpg.b64
+var startThumbB64 string
+
+var StartThumb = decodeStartThumb()
+
+func decodeStartThumb() []byte {
+	raw, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(startThumbB64, "\n", ""))
+	if err != nil {
+		panic("assets: invalid start thumb: " + err.Error())
+	}
+	return raw
+}
 
 // StatsCard is the clean background of the /stats card (1672x941 PNG).
 //

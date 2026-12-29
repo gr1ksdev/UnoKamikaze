@@ -82,14 +82,16 @@ func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64) {
 	readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	group, err := h.rankingService.ListGroupRanking(readCtx, chatID)
 	cancel()
-	sendCtx, cancelSend := context.WithTimeout(ctx, 10*time.Second)
-	defer cancelSend()
 	if err != nil {
+		sendCtx, cancelSend := context.WithTimeout(ctx, 10*time.Second)
+		defer cancelSend()
 		h.logger.WarnContext(ctx, "failed to read group ranking", "chat_id", chatID, "error", err)
 		h.reply(sendCtx, chatID, "⚠️ Não foi possível consultar o ranking do grupo. Tente /ranking novamente.", nil)
 		return
 	}
-	h.reply(sendCtx, chatID, RenderGroupRanking(group), nil)
+	// Rich table (Opção 1) for /ranking and for the ranking shown when a
+	// match ends; falls back to the plain-text rendering if refused.
+	h.sendGroupRankingRich(ctx, chatID, group)
 }
 
 // RenderUserMonthlyRankings formats the user's monthly points per group for private chat.

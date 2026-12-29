@@ -87,6 +87,7 @@ func Run(ctx context.Context, cfg *config.Config, logger *slog.Logger) error {
 	bot.SetResultRepository(store)
 	bot.SetX1Repository(store)
 	bot.SetRankingImports(store)
+	bot.SetLanguageStore(store)
 	finalizer := &game.Finalizer{Service: svc, Repository: store, Notify: bot.NotifyCommitted, OnFailure: func(id string, err error) {
 		logger.Warn("completed result pending; retry scheduled", "game_id", id, "error", err)
 	}}

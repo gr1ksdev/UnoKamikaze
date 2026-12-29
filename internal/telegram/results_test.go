@@ -216,16 +216,17 @@ func TestFinalizeOutcome_NotificationOrder(t *testing.T) {
 
 	api.mu.Lock()
 	msgs := api.SentMessages
+	rich := api.SentRichMessages
 	api.mu.Unlock()
 
-	if len(msgs) != 2 {
-		t.Fatalf("expected 2 messages (closure then points), got %d", len(msgs))
+	if len(msgs) != 1 || len(rich) != 1 {
+		t.Fatalf("expected closure message then rich ranking, got %d text and %d rich", len(msgs), len(rich))
 	}
 	if !strings.Contains(msgs[0].Text, "Partida encerrada") {
 		t.Fatalf("first message should be game closure, got: %s", msgs[0].Text)
 	}
-	if !strings.Contains(msgs[1].Text, "🏆 Ranking do grupo") {
-		t.Fatalf("second message should be points notification, got: %s", msgs[1].Text)
+	if !strings.Contains(rich[0].RichMessage.HTML, "🏆 Ranking do grupo") {
+		t.Fatalf("second message should be rich ranking, got: %s", rich[0].RichMessage.HTML)
 	}
 }
 

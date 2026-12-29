@@ -4,10 +4,13 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
+	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 	"github.com/mymmrac/telego"
 )
@@ -141,4 +144,113 @@ func (h *CommandHandler) sendPrivateRankingRich(ctx context.Context, chatID int6
 	fallbackCtx, cancelFallback := context.WithTimeout(ctx, rankingRichSendLimit)
 	defer cancelFallback()
 	h.reply(fallbackCtx, chatID, RenderUserMonthlyRankings(rankings), nil)
+}
+
+// Group ranking (Opção 1, approved 2026-12-29): title plus a three-column
+// table (# | Jogador | Pts) that fits the message width without sideways
+// scrolling. Names are truncated with an ellipsis; points never are. The
+// same table serves /ranking in the group and the ranking shown when a
+// match ends (notifyPoints already routes both through handleRanking).
+
+// rankingNameLimit caps the player name in runes (ellipsis included) so
+// the # and Pts columns always fit on a phone-width message.
+const rankingNameLimit = 18
+
+func groupRankingTitle(group ranking.GroupRanking) string {
+	if group.MonthName != "" {
+		return "🏆 Ranking de " + strings.ToLower(group.MonthName)
+	}
+	return "🏆 Ranking do grupo"
+}
+
+// rankingPositionLabel is the # column: medals for the podium, plain
+// numbers from 4th place on.
+func rankingPositionLabel(position int) string {
+	switch position {
+	case 1:
+		return "🥇"
+	case 2:
+		return "🥈"
+	case 3:
+		return "🥉"
+	default:
+		return strconv.Itoa(position)
+	}
+}
+
+// rankingDisplayName truncates long names with an ellipsis so the table
+// fits without lateral scrolling, then escapes for HTML.
+func rankingDisplayName(name string, id int64) string {
+	if name == "" {
+		name = strconv.FormatInt(id, 10)
+	}
+	if utf8.RuneCountInString(name) > rankingNameLimit {
+		runes := []rune(name)
+		name = string(runes[:rankingNameLimit-1]) + "…"
+	}
+	return html.EscapeString(name)
+}
+
+// rankingPoints formats the Pts column: one decimal place for Colocação
+// (rounded from the stored hundredths), plain integers for Vitória.
+func rankingPoints(system groups.RankingSystem, score ranking.Units) string {
+	if system == groups.Legacy {
+		return strconv.FormatInt(int64(score)/100, 10)
+	}
+	tenths := (int64(score) + 5) / 10
+	return fmt.Sprintf("%d,%d", tenths/10, tenths%10)
+}
+
+// renderGroupRankingRich renders the approved table with every ranked
+// player that fits the rich size budget; the tail folds into a
+// "… e mais N jogadores" row, mirroring the plain-text rendering.
+func renderGroupRankingRich(group ranking.GroupRanking) string {
+	var text strings.Builder
+	fmt.Fprintf(&text, "<h2>%s</h2>", html.EscapeString(groupRankingTitle(group)))
+	if group.Total == 0 {
+		text.WriteString("<p>Ainda não há partidas pontuadas neste mês.</p>")
+		return text.String()
+	}
+	text.WriteString(`<table bordered striped><tr><th align="center">#</th><th>Jogador</th><th align="right">Pts</th></tr>`)
+	shown := 0
+	for i, entry := range group.Entries {
+		row := fmt.Sprintf("<tr><td align=\"center\">%s</td><td>%s</td><td align=\"right\"><b>%s</b></td></tr>",
+			rankingPositionLabel(i+1),
+			rankingDisplayName(entry.DisplayName, entry.UserID),
+			rankingPoints(group.System, entry.Score))
+		if shown > 0 && text.Len()+len(row) > rankingRichLimit {
+			break
+		}
+		text.WriteString(row)
+		shown++
+	}
+	if remaining := group.Total - int64(shown); remaining > 0 {
+		label := fmt.Sprintf("… e mais %d jogadores", remaining)
+		if remaining == 1 {
+			label = "… e mais 1 jogador"
+		}
+		fmt.Fprintf(&text, "<tr><td></td><td>%s</td><td></td></tr>", label)
+	}
+	text.WriteString("</table>")
+	return text.String()
+}
+
+// sendGroupRankingRich sends the rich group table and falls back to the
+// plain-text rendering when the rich format is refused.
+func (h *CommandHandler) sendGroupRankingRich(ctx context.Context, chatID int64, group ranking.GroupRanking) {
+	sendCtx, cancel := context.WithTimeout(ctx, rankingRichSendLimit)
+	_, err := h.bot.SendRichMessage(sendCtx, &telego.SendRichMessageParams{
+		ChatID:          telego.ChatID{ID: chatID},
+		RichMessage:     telego.InputRichMessage{HTML: renderGroupRankingRich(group)},
+		ReplyParameters: replyParameters(ctx),
+	})
+	cancel()
+	if err == nil {
+		return
+	}
+	h.logger.WarnContext(ctx, "group ranking rich message failed, falling back to text",
+		"chat_id", chatID, "error", err.Error())
+	fallbackCtx, cancelFallback := context.WithTimeout(ctx, rankingRichSendLimit)
+	defer cancelFallback()
+	h.reply(fallbackCtx, chatID, RenderGroupRanking(group), nil)
 }
