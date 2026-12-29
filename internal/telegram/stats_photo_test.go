@@ -133,7 +133,7 @@ func TestRankingRichFailureFallsBackWithStatsText(t *testing.T) {
 		t.Fatalf("expected one text fallback: %+v", api.SentMessages)
 	}
 	text := api.SentMessages[0].Text
-	for _, want := range []string{"🥇 Freddy", "📊 Minhas estatísticas", "Pontos no mês", "44,0", "Partidas", "47"} {
+	for _, want := range []string{"🥇 Freddy", "📊 Minhas estatísticas", "Pontos no Mês", "44,0", "Partidas", "47"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("fallback missing %q: %s", want, text)
 		}
@@ -192,5 +192,19 @@ func TestRankingAndStatsRoutedToReadQueue(t *testing.T) {
 		if sent != 1 {
 			t.Fatalf("%s did not answer via read queue", text)
 		}
+	}
+}
+
+func TestGroupStatsSubtitleHasNoMedalEmoji(t *testing.T) {
+	for _, rank := range []int{1, 2, 3, 4} {
+		got := groupStatsSubtitle(i18n.PT, rank, "Amigos do Uno")
+		for _, emoji := range []string{"🥇", "🥈", "🥉"} {
+			if strings.Contains(got, emoji) {
+				t.Fatalf("rank %d subtitle still has medal emoji: %q", rank, got)
+			}
+		}
+	}
+	if got := groupStatsSubtitle(i18n.PT, 2, "Amigos do Uno"); got != "2º lugar · Grupo: Amigos do Uno" {
+		t.Fatalf("subtitle = %q", got)
 	}
 }

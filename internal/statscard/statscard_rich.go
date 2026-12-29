@@ -215,12 +215,3 @@ func drawRichAt(canvas *image.RGBA, x, baseline float64, s string, size float64,
 		}
 	}
 }
-
-// drawInitialsAvatar draws initials in the circle using the fallback chain.
-func drawInitialsAvatar(canvas *image.RGBA, circle image.Rectangle, name string) {
-	filled := image.NewRGBA(circle)
-	draw.Draw(filled, circle, &image.Uniform{C: color.RGBA{R: 38, G: 42, B: 46, A: 255}}, image.Point{}, draw.Src)
-	draw.DrawMask(canvas, circle, filled, circle.Min, circleMask(circle), circle.Min, draw.Over)
-	size := float64(min(circle.Dx(), circle.Dy())) * 0.42
-	drawRichColor(canvas, circle, nameInitials(name), size, color.RGBA{R: 190, G: 198, B: 204, A: 255})
-}

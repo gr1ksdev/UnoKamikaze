@@ -296,7 +296,7 @@ func TestRankingAndStatsFollowUserLanguage(t *testing.T) {
 		if !strings.Contains(final, tc.yourTitle) || !strings.Contains(final, tc.month) {
 			t.Errorf("%s private ranking missing %q/%q: %s", tc.lang, tc.yourTitle, tc.month, final)
 		}
-		block := buildStatsBlock("stats", tc.lang, &rankingSubject{userID: 1, name: "Ana"}, "",
+		block := buildStatsBlock("stats", tc.lang, &rankingSubject{userID: 1, name: "Ana"}, "", 2,
 			ranking.MonthlyPlayerStats{System: groups.Updated, Games: 3, Wins: 1, Score: 700, PositionSum: 6}, 700, nil)
 		if !strings.Contains(block.html(), tc.statsTitle) {
 			t.Errorf("%s stats block missing %q: %s", tc.lang, tc.statsTitle, block.html())

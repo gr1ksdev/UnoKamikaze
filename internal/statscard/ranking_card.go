@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 
+	xdraw "golang.org/x/image/draw"
+
 	"github.com/gr1ksdev/UnoKamikaze/assets"
 )
 
@@ -29,21 +31,26 @@ type RankingStat struct {
 // RankingCardData is everything drawn on the monthly statistics card.
 type RankingCardData struct {
 	Name     string
-	Subtitle string // e.g. "🥈 2º lugar · Grupo: Amigos do Uno"
+	Subtitle string // e.g. "2º lugar · Grupo: Amigos do Uno"
 	Badge    string // e.g. "Ranking · Colocação"
-	// Victory selects the Vitória template plate; false is Colocação.
+	// Victory selects the Vitória template plates; false is Colocação.
 	Victory bool
 	// BadgeInTemplate is true when Badge is exactly the Portuguese
 	// badge already printed on the plate, so it is left untouched.
 	// Otherwise the printed badge is covered and Badge is redrawn
 	// translated, so foreign players never see Portuguese.
 	BadgeInTemplate bool
-	Avatar          []byte
-	Stats           [7]RankingStat
+	// Rank selects the plate with the medal printed on it: 1 gold,
+	// 2 silver, 3 bronze. Any other value uses the no-medal plate.
+	Rank   int
+	Avatar []byte
+	Stats  [7]RankingStat
 }
 
 // RankingCardToken identifies the visual content of a card, so callers can
 // cache the Telegram file_id and skip rendering/upload when nothing changed.
+// It covers mode, medal plate and template version, so a new art build
+// never reuses an old cached image.
 func RankingCardToken(d RankingCardData) string {
 	h := sha256.New()
 	write := func(s string) { fmt.Fprintf(h, "%d:%s", len(s), s) }
@@ -51,7 +58,7 @@ func RankingCardToken(d RankingCardData) string {
 	write(d.Name)
 	write(d.Subtitle)
 	write(d.Badge)
-	write(fmt.Sprint(d.Victory, d.BadgeInTemplate))
+	write(fmt.Sprint(d.Victory, d.BadgeInTemplate, d.Rank))
 	for _, st := range d.Stats {
 		write(st.Icon)
 		write(st.Value)
@@ -61,70 +68,89 @@ func RankingCardToken(d RankingCardData) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// Colours sampled from Gabriel's approved filled example.
 var (
-	cardGreenDark = color.RGBA{R: 4, G: 64, B: 32, A: 255}
-	cardBoxBorder = color.RGBA{R: 92, G: 190, B: 110, A: 255}
-	cardBadgeFill = color.RGBA{R: 5, G: 52, B: 26, A: 255}
-	cardMuted     = color.RGBA{R: 220, G: 232, B: 222, A: 255}
-	cardYellow    = color.RGBA{R: 250, G: 204, B: 21, A: 255}
+	cardPoints   = color.RGBA{R: 0xFF, G: 0xDE, B: 0x0A, A: 255}
+	cardWins     = color.RGBA{R: 0xEA, G: 0xCF, B: 0x66, A: 255}
+	cardSubtitle = color.RGBA{R: 0xE8, G: 0xC9, B: 0x60, A: 255}
+	cardLabel    = color.RGBA{R: 0xB7, G: 0xC5, B: 0xAF, A: 255}
+	cardYellow   = color.RGBA{R: 0xFF, G: 0xDE, B: 0x0A, A: 255}
+	cardGreen    = color.RGBA{R: 4, G: 64, B: 32, A: 255}
 )
 
-// Template geometry: Gabriel's reference is 1648x472 per card, with
-// coordinates at the centre of each fill area. Everything drawn here
-// scales proportionally from that reference.
-const (
-	refWidth  = 1648.0
-	refHeight = 472.0
+// Geometry measured on Gabriel's PNG templates (1849x544 reference,
+// normalized coordinates identical across all eight plates).
+func normX(f float64) int { return int(f * outputWidth) }
+func normY(f float64) int { return int(f * outputHeight) }
+
+var (
+	statCentresX = [7]float64{0.0980, 0.2392, 0.3704, 0.5010, 0.6358, 0.7716, 0.9071}
+	statMaxW     = [7]float64{0.119, 0.108, 0.100, 0.108, 0.108, 0.108, 0.108}
 )
 
-func refX(x float64) int { return int(x * outputWidth / refWidth) }
-func refY(y float64) int { return int(y * outputHeight / refHeight) }
+// medalIndex maps a rank to its plate: 0 gold, 1 silver, 2 bronze,
+// 3 no medal.
+func medalIndex(rank int) int {
+	if rank >= 1 && rank <= 3 {
+		return rank - 1
+	}
+	return 3
+}
 
-// statCentresX are the box centres from Gabriel's coordinate table.
-var statCentresX = [7]float64{162, 394, 610, 828, 1052, 1274, 1496}
-
-// RenderRankingCard draws the player's data over Gabriel's blank
-// template plate and returns JPEG bytes (1280x367).
+// RenderRankingCard draws only the player's data over Gabriel's blank
+// PNG template plate and returns JPEG bytes at 1849x544.
 func RenderRankingCard(d RankingCardData) ([]byte, error) {
 	canvas := canvasPool.Get().(*image.RGBA)
 	defer canvasPool.Put(canvas)
 
-	draw.Draw(canvas, canvas.Bounds(), plateImage(d.Victory), image.Point{}, draw.Src)
+	plate := plateImage(d.Victory, d.Rank)
+	draw.Draw(canvas, canvas.Bounds(), plate, image.Point{}, draw.Src)
 
-	// Photo in the template ring (centre 253,145). Without a photo
-	// the template's silhouette stays; initials would cover his art.
-	photoR := refX(101)
-	photo := image.Rect(refX(253)-photoR, refY(145)-photoR, refX(253)+photoR, refY(145)+photoR)
+	// Photo inside the printed ring, as an ellipse matching the inner
+	// circle, masked so it never covers the medal printed over the
+	// ring's lower right. Without a photo the silhouette stays.
 	if len(d.Avatar) > 0 {
-		_ = drawAvatarCircle(canvas, photo, d.Avatar)
+		_ = drawAvatarEllipse(canvas, d.Avatar, d.Rank)
 	}
 
-	// Name pill (centre 670,119) and position/group pill (637,208).
-	nameBox := image.Rect(refX(415), refY(82), refX(1025), refY(156))
-	drawRichLeft(canvas, nameBox, fitRich(d.Name, 46, nameBox.Dx()), 46, textColor)
-	// The template subtitle pill is too short for "2º lugar · Grupo:
-	// ..." in any language, so it is widened in the same style.
-	subPill := image.Rect(refX(462), refY(175), refX(1182), refY(241))
-	fillRounded(canvas, subPill, subPill.Dy()/2, cardBadgeFill)
-	strokeRounded(canvas, subPill, subPill.Dy()/2, cardBoxBorder, 2)
-	subBox := image.Rect(refX(500), refY(178), refX(1150), refY(238))
-	subSize := 27.0
-	for subSize > 19 && measureRich(d.Subtitle, subSize) > float64(subBox.Dx()) {
+	// Name centred in its pill.
+	nameBox := image.Rect(normX(0.4066-0.145), normY(0.2508-0.07), normX(0.4066+0.145), normY(0.2508+0.07))
+	nameSize := 62.0
+	for nameSize > 30 && measureRich(d.Name, nameSize) > float64(nameBox.Dx()) {
+		nameSize -= 3
+	}
+	drawRich(canvas, nameBox, fitRich(d.Name, nameSize, nameBox.Dx()), nameSize)
+
+	// The printed subtitle pill is too short for "2º lugar · Grupo:
+	// ..." in any language. Stretch its own middle horizontally to
+	// x=0.635, preserving both caps, border and gradient from
+	// Gabriel's art, as in the approved example; no replacement pill.
+	stretchSubtitlePill(canvas, plate)
+	subBox := image.Rect(normX(0.30), normY(0.4532-0.055), normX(0.622), normY(0.4532+0.055))
+	subSize := 36.0
+	for subSize > 22 && measureRich(d.Subtitle, subSize) > float64(subBox.Dx()) {
 		subSize -= 2
 	}
-	drawRichLeft(canvas, subBox, fitRich(d.Subtitle, subSize, subBox.Dx()), subSize, cardMuted)
+	drawRichColor(canvas, subBox, fitRich(d.Subtitle, subSize, subBox.Dx()), subSize, cardSubtitle)
 
 	if !d.BadgeInTemplate {
-		drawBadge(canvas, d.Badge)
+		drawBadge(canvas, plate, d.Badge)
 	}
 
-	// Values at Gabriel's centres (Y=390), labels below inside the
-	// boxes, with bottom margin so they never clip.
+	// Values and labels centred in each box, below the printed icons
+	// (icons end at y=0.730; value centre 0.805, label centre 0.899).
 	for i, st := range d.Stats {
-		cx := refX(statCentresX[i])
-		half := refX(100)
-		drawValue(canvas, image.Rect(cx-half, refY(338), cx+half, refY(394)), st.Value)
-		drawLabel(canvas, image.Rect(cx-half, refY(390), cx+half, refY(442)), st.Label)
+		cx := normX(statCentresX[i])
+		half := normX(statMaxW[i]) / 2
+		valueCol := textColor
+		switch i {
+		case 0:
+			valueCol = cardPoints
+		case 2:
+			valueCol = cardWins
+		}
+		drawValue(canvas, image.Rect(cx-half, normY(0.805)-38, cx+half, normY(0.805)+38), st.Value, valueCol)
+		drawLabel(canvas, image.Rect(cx-half, normY(0.899)-20, cx+half, normY(0.899)+20), st.Label)
 	}
 
 	var out bytes.Buffer
@@ -134,15 +160,92 @@ func RenderRankingCard(d RankingCardData) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// drawBadge covers the Portuguese badge printed on the plate and
-// redraws it translated, same pill shape: white "Ranking ·" and the
-// mode name in yellow, like the template.
-func drawBadge(canvas *image.RGBA, badge string) {
-	pill := image.Rect(refX(1206), refY(33), refX(1600), refY(107))
-	fillRounded(canvas, pill, pill.Dy()/2, cardBadgeFill)
-	strokeRounded(canvas, pill, pill.Dy()/2, cardBoxBorder, 2)
+// drawAvatarEllipse composites the photo into the ring's inner ellipse
+// (centre 0.1563,0.3055; rx 0.066W, ry 0.213H), excluding the medal
+// area printed over the lower right so the medal stays intact.
+func drawAvatarEllipse(canvas *image.RGBA, avatar []byte, rank int) error {
+	src, _, err := image.Decode(bytes.NewReader(avatar))
+	if err != nil {
+		return err
+	}
+	cx, cy := 0.1563*outputWidth, 0.3055*outputHeight
+	rx, ry := 0.066*outputWidth, 0.213*outputHeight
+	box := image.Rect(int(cx-rx), int(cy-ry), int(cx+rx), int(cy+ry))
+	scaled := image.NewRGBA(box)
+	xdraw.CatmullRom.Scale(scaled, box, src, centeredSquare(src.Bounds()), draw.Over, nil)
 
-	const size = 30.0
+	// Medal printed at x 0.180-0.243, y 0.358-0.548.
+	mx, my := 0.2115*outputWidth, 0.453*outputHeight
+	mrx, mry := 0.038*outputWidth, 0.105*outputHeight
+	mask := image.NewAlpha(box)
+	for y := box.Min.Y; y < box.Max.Y; y++ {
+		for x := box.Min.X; x < box.Max.X; x++ {
+			dx := (float64(x) + 0.5 - cx) / rx
+			dy := (float64(y) + 0.5 - cy) / ry
+			d := dx*dx + dy*dy
+			var a float64
+			switch {
+			case d <= 0.97:
+				a = 1
+			case d < 1.0:
+				a = (1.0 - d) / 0.03
+			}
+			if rank >= 1 && rank <= 3 {
+				mdx := (float64(x) + 0.5 - mx) / mrx
+				mdy := (float64(y) + 0.5 - my) / mry
+				if md := mdx*mdx + mdy*mdy; md < 1.0 {
+					a *= math.Min(1, md)
+				}
+			}
+			if a > 0 {
+				mask.SetAlpha(x, y, color.Alpha{A: uint8(a * 255)})
+			}
+		}
+	}
+	draw.DrawMask(canvas, box, scaled, box.Min, mask, box.Min, draw.Over)
+	return nil
+}
+
+func centeredSquare(b image.Rectangle) image.Rectangle {
+	side := min(b.Dx(), b.Dy())
+	x := b.Min.X + (b.Dx()-side)/2
+	y := b.Min.Y + (b.Dy()-side)/2
+	return image.Rect(x, y, x+side, y+side)
+}
+
+// stretchSubtitlePill widens the printed subtitle pill (x 0.287-0.489)
+// to x=0.635 by stretching only its middle. Both rounded caps and the
+// border remain Gabriel's pixels.
+func stretchSubtitlePill(canvas *image.RGBA, plate image.Image) {
+	// Include the border rows and a felt margin above/below, or the
+	// stretched section loses its top and bottom border.
+	y0, y1 := normY(0.378), normY(0.528)
+	midSrc := image.Rect(normX(0.36), y0, normX(0.44), y1)
+	midDst := image.Rect(normX(0.36), y0, normX(0.585), y1)
+	xdraw.CatmullRom.Scale(canvas, midDst, plate, midSrc, draw.Src, nil)
+	rightSrc := image.Rect(normX(0.44), y0, normX(0.49), y1)
+	rightDst := image.Rect(normX(0.585), y0, normX(0.635), y1)
+	draw.Draw(canvas, rightDst, plate, rightSrc.Min, draw.Src)
+}
+
+// drawBadge covers the Portuguese badge printed on the plate by
+// filling its interior with the badge's own gradient, sampled row by
+// row from clean pixels, then writes the translated text over it.
+func drawBadge(canvas *image.RGBA, plate image.Image, badge string) {
+	pill := image.Rect(normX(0.718), normY(0.039), normX(0.973), normY(0.221))
+	inner := image.Rect(normX(0.726), normY(0.047), normX(0.965), normY(0.213))
+	for y := inner.Min.Y; y < inner.Max.Y; y++ {
+		left := color.RGBAModel.Convert(plate.At(normX(0.730), y)).(color.RGBA)
+		right := color.RGBAModel.Convert(plate.At(normX(0.961), y)).(color.RGBA)
+		for x := inner.Min.X; x < inner.Max.X; x++ {
+			if roundedAlpha(inner, inner.Dy()/2, x, y) > 0.5 {
+				t := float64(x-inner.Min.X) / float64(inner.Dx())
+				canvas.SetRGBA(x, y, blend(left, right, t))
+			}
+		}
+	}
+
+	size := 46.0
 	head, tail := badge, ""
 	if i := strings.LastIndex(badge, "·"); i >= 0 {
 		head, tail = badge[:i+len("·")], strings.TrimSpace(badge[i+len("·"):])
@@ -151,8 +254,15 @@ func drawBadge(canvas *image.RGBA, badge string) {
 	if tail != "" {
 		total += measureRich(" "+tail, size)
 	}
-	if total > float64(pill.Dx()-24) {
-		drawRichColor(canvas, pill, fitRich(badge, size, pill.Dx()-24), size, textColor)
+	for size > 26 && total > float64(pill.Dx()-36) {
+		size -= 2
+		total = measureRich(head, size)
+		if tail != "" {
+			total += measureRich(" "+tail, size)
+		}
+	}
+	if total > float64(pill.Dx()-36) {
+		drawRichColor(canvas, pill, fitRich(badge, size, pill.Dx()-36), size, textColor)
 		return
 	}
 	x := float64(pill.Min.X) + float64(pill.Dx())/2 - total/2
@@ -165,48 +275,26 @@ func drawBadge(canvas *image.RGBA, badge string) {
 
 // drawValue shrinks the big number until it fits the box; points are
 // never truncated.
-func drawValue(canvas *image.RGBA, box image.Rectangle, value string) {
-	for _, size := range []float64{38, 34, 30, 26, 22} {
+func drawValue(canvas *image.RGBA, box image.Rectangle, value string, col color.RGBA) {
+	for _, size := range []float64{65, 60, 54, 48, 42, 36} {
 		if measureRich(value, size) <= float64(box.Dx()) {
-			drawRich(canvas, box, value, size)
+			drawRichColor(canvas, box, value, size, col)
 			return
 		}
 	}
-	drawRich(canvas, box, fitRich(value, 22, box.Dx()), 22)
+	drawRichColor(canvas, box, fitRich(value, 36, box.Dx()), 36, col)
 }
 
-// drawLabel wraps the label into up to two centred lines, shrinking the
-// font until it fits the box (Russian labels are the long ones).
+// drawLabel draws the short label on one line, shrinking the font
+// until it fits the box (Russian labels are the long ones).
 func drawLabel(canvas *image.RGBA, box image.Rectangle, label string) {
-	for _, size := range []float64{17, 15, 13} {
-		lines := wrapLabel(label, size, box.Dx())
-		if lines == nil {
-			continue
-		}
-		lineH := int(size) + 2
-		y := box.Min.Y + (box.Dy()-lineH*len(lines))/2
-		for _, line := range lines {
-			drawRichColor(canvas, image.Rect(box.Min.X, y, box.Max.X, y+lineH), line, size, cardMuted)
-			y += lineH
-		}
-		return
-	}
-	drawRichColor(canvas, box, fitRich(label, 13, box.Dx()), 13, cardMuted)
-}
-
-func wrapLabel(label string, size float64, maxWidth int) []string {
-	if measureRich(label, size) <= float64(maxWidth) {
-		return []string{label}
-	}
-	words := strings.Fields(label)
-	for i := 1; i < len(words); i++ {
-		a := strings.Join(words[:i], " ")
-		b := strings.Join(words[i:], " ")
-		if measureRich(a, size) <= float64(maxWidth) && measureRich(b, size) <= float64(maxWidth) {
-			return []string{a, b}
+	for _, size := range []float64{27, 25, 23, 21, 19} {
+		if measureRich(label, size) <= float64(box.Dx()) {
+			drawRichColor(canvas, box, label, size, cardLabel)
+			return
 		}
 	}
-	return nil
+	drawRichColor(canvas, box, fitRich(label, 19, box.Dx()), 19, cardLabel)
 }
 
 func blend(a, b color.RGBA, t float64) color.RGBA {
@@ -232,51 +320,31 @@ func roundedAlpha(r image.Rectangle, radius, x, y int) float64 {
 	return math.Max(0, math.Min(1, 0.5-dist))
 }
 
-func fillRounded(canvas *image.RGBA, r image.Rectangle, radius int, col color.RGBA) {
-	for y := r.Min.Y; y < r.Max.Y; y++ {
-		for x := r.Min.X; x < r.Max.X; x++ {
-			if a := roundedAlpha(r, radius, x, y); a > 0 {
-				canvas.SetRGBA(x, y, blend(canvas.RGBAAt(x, y), col, a))
-			}
-		}
-	}
-}
-
-func strokeRounded(canvas *image.RGBA, r image.Rectangle, radius int, col color.RGBA, width int) {
-	inner := image.Rect(r.Min.X+width, r.Min.Y+width, r.Max.X-width, r.Max.Y-width)
-	for y := r.Min.Y; y < r.Max.Y; y++ {
-		for x := r.Min.X; x < r.Max.X; x++ {
-			a := roundedAlpha(r, radius, x, y) - roundedAlpha(inner, max(radius-width, 0), x, y)
-			if a > 0 {
-				canvas.SetRGBA(x, y, blend(canvas.RGBAAt(x, y), col, math.Min(a, 1)))
-			}
-		}
-	}
-}
-
 var (
-	plateOnce      sync.Once
-	placementPlate image.Image
-	victoryPlate   image.Image
+	plateOnce sync.Once
+	plates    [2][4]image.Image
 )
 
-// plateImage decodes the embedded template plates once.
-func plateImage(victory bool) image.Image {
+// plateImage decodes the eight embedded template plates once and
+// returns the one for the mode and rank.
+func plateImage(victory bool, rank int) image.Image {
 	plateOnce.Do(func() {
-		decode := func(raw []byte) image.Image {
-			img, _, err := image.Decode(bytes.NewReader(raw))
-			if err != nil {
-				// The plates are embedded and tested; a decode failure
-				// means a broken build, so fall back to table green.
-				return &image.Uniform{C: cardGreenDark}
+		for v := range assets.StatsCardPlates {
+			for m, raw := range assets.StatsCardPlates[v] {
+				img, _, err := image.Decode(bytes.NewReader(raw))
+				if err != nil {
+					// The plates are embedded and tested; a decode
+					// failure means a broken build, so fall back to
+					// table green.
+					img = &image.Uniform{C: cardGreen}
+				}
+				plates[v][m] = img
 			}
-			return img
 		}
-		placementPlate = decode(assets.StatsCardPlacementPlate)
-		victoryPlate = decode(assets.StatsCardVictoryPlate)
 	})
+	v := 0
 	if victory {
-		return victoryPlate
+		v = 1
 	}
-	return placementPlate
+	return plates[v][medalIndex(rank)]
 }

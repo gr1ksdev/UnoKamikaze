@@ -152,7 +152,7 @@ func (h *CommandHandler) handleRanking(ctx context.Context, chatID int64, lang i
 				}
 			}
 			block := buildStatsBlock("stats", lang, subject,
-				groupStatsSubtitle(lang, rank, groupTitle), stats, displayScore, awaitAvatar(avatarCh))
+				groupStatsSubtitle(lang, rank, groupTitle), rank, stats, displayScore, awaitAvatar(avatarCh))
 			blocks = append(blocks, block)
 			fallback += "\n\n" + block.text()
 		}
@@ -370,7 +370,7 @@ func (h *CommandHandler) privateRankingView(ctx context.Context, subject *rankin
 		}
 		avatar := awaitAvatar(h.fetchAvatarAsync(ctx, subject.userID))
 		// Card points = the table total, imports included.
-		blocks[system] = buildStatsBlock("stats", lang, subject, subtitle, got, sec.TotalScore, avatar)
+		blocks[system] = buildStatsBlock("stats", lang, subject, subtitle, 0, got, sec.TotalScore, avatar)
 	}
 	return system, blocks
 }

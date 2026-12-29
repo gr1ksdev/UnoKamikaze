@@ -303,7 +303,7 @@ func richPhotoFileIDs(message *telego.Message) []string {
 // displayScore is the month total shown in the table above the card,
 // imports included, so the card never contradicts the table; the
 // per-game statistics still come from real games only.
-func buildStatsBlock(id string, lang i18n.Lang, subject *rankingSubject, subtitle string,
+func buildStatsBlock(id string, lang i18n.Lang, subject *rankingSubject, subtitle string, rank int,
 	stats ranking.MonthlyPlayerStats, displayScore ranking.Units, avatar []byte) *statsBlock {
 	modeKey := i18n.RankingPlacementName
 	if stats.System == groups.Legacy {
@@ -317,6 +317,7 @@ func buildStatsBlock(id string, lang i18n.Lang, subject *rankingSubject, subtitl
 		// The template plate already carries the Portuguese badge;
 		// only other languages need it covered and redrawn.
 		BadgeInTemplate: lang == i18n.PT,
+		Rank:            rank,
 		Avatar:          avatar,
 		Stats:           rankingStatItems(lang, stats, displayScore),
 	}
@@ -389,16 +390,13 @@ func ordinal(lang i18n.Lang, n int) string {
 	}
 }
 
-// groupStatsSubtitle is "🥈 2º lugar · Grupo: X", dropping the parts that
+// groupStatsSubtitle is "2º lugar · Grupo: X", dropping the parts that
 // are unknown (unranked subject, missing group title after a match).
+// The medal beside it is Gabriel's medal art, not an emoji.
 func groupStatsSubtitle(lang i18n.Lang, rank int, groupTitle string) string {
 	var parts []string
 	if rank > 0 {
-		place := i18n.T(lang, i18n.CardPlace, ordinal(lang, rank))
-		if medal := rankingPositionLabel(rank); rank <= 3 {
-			place = medal + " " + place
-		}
-		parts = append(parts, place)
+		parts = append(parts, i18n.T(lang, i18n.CardPlace, ordinal(lang, rank)))
 	}
 	if strings.TrimSpace(groupTitle) != "" {
 		parts = append(parts, i18n.T(lang, i18n.CardGroup, groupTitle))

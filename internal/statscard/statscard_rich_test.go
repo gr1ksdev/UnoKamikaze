@@ -47,7 +47,7 @@ func TestRichAdvanceIsFiniteForEveryGlyph(t *testing.T) {
 }
 
 func TestRichTemplateVersionInvalidatesOldCache(t *testing.T) {
-	if TemplateVersion != "ranking-card-v3-template" {
+	if TemplateVersion != "ranking-card-v5-png-templates" {
 		t.Fatalf("unexpected template version %q", TemplateVersion)
 	}
 }
