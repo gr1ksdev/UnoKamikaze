@@ -26,11 +26,11 @@ func administrationFixtureWithPolicy(t *testing.T, policy game.TurnPolicy) (*Com
 	h := NewCommandHandler(api, svc, NewRenderer(NewUserCache(100)), NewTokenStore(100, 10, time.Now, nil), "unokamikaze", nil)
 
 	chat := telego.Chat{ID: -700, Type: "supergroup", Title: "Sala Admin"}
-	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 1, FirstName: "Owner"}, Text: "/newgame@unokamikaze"})
+	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Owner"}, Text: "/newgame@unokamikaze"})
 	for _, id := range []int64{1, 2, 3} {
-		h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: id, FirstName: "Jogador"}, Text: "/join@unokamikaze"})
+		h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{LanguageCode: "pt-br", ID: id, FirstName: "Jogador"}, Text: "/join@unokamikaze"})
 	}
-	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 1, FirstName: "Owner"}, Text: "/start@unokamikaze"})
+	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Owner"}, Text: "/start@unokamikaze"})
 
 	summary, err := svc.FindChatGame(t.Context(), -700)
 	if err != nil {
@@ -48,7 +48,7 @@ func TestPularAdvancesTheTurnForTheCurrentPlayer(t *testing.T) {
 	before := view.CurrentTurn
 	h.HandleMessage(t.Context(), &telego.Message{
 		Chat: telego.Chat{ID: -700, Type: "supergroup"},
-		From: &telego.User{ID: int64(before), FirstName: "Da vez"},
+		From: &telego.User{LanguageCode: "pt-br", ID: int64(before), FirstName: "Da vez"},
 		Text: "/skip@unokamikaze",
 	})
 	after, err := svc.PublicView(t.Context(), view.GameID)
@@ -71,7 +71,7 @@ func TestPularIsRefusedBeforeTheDeadline(t *testing.T) {
 	h, svc, view, api := administrationFixture(t)
 	h.HandleMessage(t.Context(), &telego.Message{
 		Chat: telego.Chat{ID: -700, Type: "supergroup"},
-		From: &telego.User{ID: 3, FirstName: "Comum"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 3, FirstName: "Comum"},
 		Text: "/skip@unokamikaze",
 	})
 	after, err := svc.PublicView(t.Context(), view.GameID)
@@ -92,7 +92,7 @@ func TestPularIsAllowedForAnyParticipantAfterTheDeadline(t *testing.T) {
 	h, svc, view, api := administrationFixtureWithPolicy(t, fast)
 	h.HandleMessage(t.Context(), &telego.Message{
 		Chat: telego.Chat{ID: -700, Type: "supergroup"},
-		From: &telego.User{ID: 3, FirstName: "Comum"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 3, FirstName: "Comum"},
 		Text: "/skip@unokamikaze",
 	})
 	after, err := svc.PublicView(t.Context(), view.GameID)
@@ -112,11 +112,11 @@ func TestExpulsarRemovesTheRepliedPlayer(t *testing.T) {
 	h, svc, view, api := administrationFixture(t)
 	h.HandleMessage(t.Context(), &telego.Message{
 		Chat: telego.Chat{ID: -700, Type: "supergroup"},
-		From: &telego.User{ID: 1, FirstName: "Owner"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Owner"},
 		Text: "/kick@unokamikaze",
 		ReplyToMessage: &telego.Message{
 			MessageID: 7,
-			From:      &telego.User{ID: 3, FirstName: "Alvo"},
+			From:      &telego.User{LanguageCode: "pt-br", ID: 3, FirstName: "Alvo"},
 		},
 	})
 	after, err := svc.PublicView(t.Context(), view.GameID)
@@ -141,7 +141,7 @@ func TestExpulsarRequiresATarget(t *testing.T) {
 	h, svc, view, api := administrationFixture(t)
 	h.HandleMessage(t.Context(), &telego.Message{
 		Chat: telego.Chat{ID: -700, Type: "supergroup"},
-		From: &telego.User{ID: 1, FirstName: "Owner"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Owner"},
 		Text: "/kick@unokamikaze",
 	})
 	after, err := svc.PublicView(t.Context(), view.GameID)
@@ -203,9 +203,9 @@ func TestLobbyButtonStartsTheGame(t *testing.T) {
 	h := b.cmdHandler
 	chat := telego.Chat{ID: -77, Type: "supergroup", Title: "Lobby Button"}
 
-	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 1, FirstName: "Owner"}, Text: "/newgame@unokamikaze"})
-	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 1, FirstName: "Owner"}, Text: "/join@unokamikaze"})
-	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 2, FirstName: "Other"}, Text: "/join@unokamikaze"})
+	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Owner"}, Text: "/newgame@unokamikaze"})
+	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Owner"}, Text: "/join@unokamikaze"})
+	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{LanguageCode: "pt-br", ID: 2, FirstName: "Other"}, Text: "/join@unokamikaze"})
 
 	summary, err := svc.FindChatGame(t.Context(), -77)
 	if err != nil {
@@ -227,7 +227,7 @@ func TestLobbyButtonStartsTheGame(t *testing.T) {
 
 	b.cbHandler.HandleCallback(t.Context(), &telego.CallbackQuery{
 		ID:      "start",
-		From:    telego.User{ID: 1, FirstName: "Owner"},
+		From:    telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Owner"},
 		Message: &telego.Message{MessageID: 42, Chat: chat},
 		Data:    button.CallbackData,
 	})

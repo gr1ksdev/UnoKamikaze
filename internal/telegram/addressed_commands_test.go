@@ -14,7 +14,7 @@ func TestGroupCommandsRequireOwnUsername(t *testing.T) {
 			api := newMockBotAPI()
 			svc, _ := game.NewService()
 			h := NewCommandHandler(api, svc, NewRenderer(nil), nil, "unokamikaze", nil)
-			msg := &telego.Message{Chat: telego.Chat{ID: -10, Type: chatType}, From: &telego.User{ID: 1}, Text: command, SenderChat: &telego.Chat{ID: -11}, IsTopicMessage: true}
+			msg := &telego.Message{Chat: telego.Chat{ID: -10, Type: chatType}, From: &telego.User{LanguageCode: "pt-br", ID: 1}, Text: command, SenderChat: &telego.Chat{ID: -11}, IsTopicMessage: true}
 			h.HandleMessage(t.Context(), msg)
 			h.HandleReset(t.Context(), msg, func() { t.Fatal("unaddressed reset ran") })
 			if len(api.SentMessages) != 0 {
@@ -28,7 +28,7 @@ func TestGroupCommandsAreEnglishOnly(t *testing.T) {
 	api := newMockBotAPI()
 	svc, _ := game.NewService()
 	h := NewCommandHandler(api, svc, NewRenderer(NewUserCache(100)), NewTokenStore(100, 10, time.Now, nil), "unokamikaze", nil)
-	msg := &telego.Message{Chat: telego.Chat{ID: -10, Type: "supergroup"}, From: &telego.User{ID: 1}, Text: commandName(cmdNew) + "@unokamikaze"}
+	msg := &telego.Message{Chat: telego.Chat{ID: -10, Type: "supergroup"}, From: &telego.User{LanguageCode: "pt-br", ID: 1}, Text: commandName(cmdNew) + "@unokamikaze"}
 	h.HandleMessage(t.Context(), msg)
 	summary, err := svc.FindChatGame(t.Context(), -10)
 	if err != nil {
@@ -37,7 +37,7 @@ func TestGroupCommandsAreEnglishOnly(t *testing.T) {
 
 	// The old Portuguese spelling is silently ignored.
 	msg.Text = "/entrar@unokamikaze"
-	msg.From = &telego.User{ID: 2}
+	msg.From = &telego.User{LanguageCode: "pt-br", ID: 2}
 	h.HandleMessage(t.Context(), msg)
 	view, _ := svc.PublicView(t.Context(), summary.GameID)
 	if len(view.Players) != 0 {
@@ -57,13 +57,13 @@ func TestPrivateCommandsStillAllowBare(t *testing.T) {
 	svc, _ := game.NewService()
 	h := NewCommandHandler(api, svc, NewRenderer(nil), nil, "unokamikaze", nil)
 	for _, command := range []string{"/start", "/help"} {
-		h.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 1, Type: "private"}, From: &telego.User{ID: 1}, Text: command})
+		h.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 1, Type: "private"}, From: &telego.User{LanguageCode: "pt-br", ID: 1}, Text: command})
 	}
 	// /start is the rich welcome; /help is rich too.
 	if len(api.SentRichMessages) != 2 || len(api.SentMessages) != 0 {
 		t.Fatal("private commands require username")
 	}
-	h.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 1, Type: "private"}, From: &telego.User{ID: 1}, Text: "/ajuda"})
+	h.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 1, Type: "private"}, From: &telego.User{LanguageCode: "pt-br", ID: 1}, Text: "/ajuda"})
 	if len(api.SentMessages) != 0 || len(api.SentRichMessages) != 2 {
 		t.Fatal("Portuguese command alias was accepted in private chat")
 	}

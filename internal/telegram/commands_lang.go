@@ -9,7 +9,7 @@ import (
 
 // commandID is a transport-independent name for an action. Every group and
 // private chat accepts the same English spelling; entry texts follow the
-// user's language (see internal/i18n), game texts stay Portuguese for now.
+// user's language (see internal/i18n), game texts included.
 type commandID string
 
 const (

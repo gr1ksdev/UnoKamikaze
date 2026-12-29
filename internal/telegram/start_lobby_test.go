@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func TestStartByJoinedPlayerAndSpectatorBarred(t *testing.T) {
 	send := func(id int64, name, text string) string {
 		cmdHandler.HandleMessage(ctx, &telego.Message{
 			Chat: telego.Chat{ID: chatID, Type: "supergroup", Title: "UNO Start"},
-			From: &telego.User{ID: id, FirstName: name},
+			From: &telego.User{LanguageCode: "pt-br", ID: id, FirstName: name},
 			Text: text,
 		})
 		return mockAPI.LastSentMessage()
@@ -96,7 +97,7 @@ func TestStartButtonByJoinedPlayerAndSpectatorBarred(t *testing.T) {
 		cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 			ID:   "cq_start",
 			Data: "start_" + string(view.GameID),
-			From: telego.User{ID: id},
+			From: telego.User{LanguageCode: "pt-br", ID: id},
 			Message: &telego.Message{
 				MessageID: 77,
 				Chat:      telego.Chat{ID: int64(chatID), Type: "supergroup"},
@@ -166,7 +167,7 @@ func TestRenderLobbyStates(t *testing.T) {
 		view := base
 		view.Players = tc.players
 		view.Locked = tc.locked
-		if got := renderer.RenderLobby(view); got != tc.want {
+		if got := renderer.RenderLobby(i18n.PT, view); got != tc.want {
 			t.Errorf("%s lobby:\n got: %q\nwant: %q", tc.name, got, tc.want)
 		}
 	}

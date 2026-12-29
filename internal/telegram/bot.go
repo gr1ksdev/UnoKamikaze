@@ -59,6 +59,9 @@ type Bot struct {
 	cmdHandler       *CommandHandler
 	cbHandler        *CallbackHandler
 	inlineHandler    *InlineHandler
+	languages        LanguageStore
+	langCache        *sync.Map
+	seenLangs        *seenLanguages
 	current          *currentGameTracker
 	x1Tracker        *x1Tracker
 	x1Repo           x1.Repository
@@ -105,8 +108,10 @@ func (b *Bot) SetKnownUsers(repository groups.UserRepository) {
 // button in the private /start. Without it, language is only detected
 // from the Telegram language_code on each message.
 func (b *Bot) SetLanguageStore(store LanguageStore) {
+	b.languages = store
 	b.cmdHandler.languages = store
 	b.cbHandler.languages = store
+	b.inlineHandler.languages = store
 }
 
 // SetRankingImports enables /importranking staging, reconciliation and application.
@@ -185,8 +190,15 @@ func New(api BotAPI, service *game.Service, tokens *TokenStore, renderer *Render
 	b.cbHandler.x1Tracker = b.x1Tracker
 	b.cbHandler.observedCache = b.cmdHandler.observedCache
 	langCache := &sync.Map{}
+	seenLangs := newSeenLanguages()
+	b.langCache = langCache
+	b.seenLangs = seenLangs
 	b.cmdHandler.langCache = langCache
 	b.cbHandler.langCache = langCache
+	b.inlineHandler.langCache = langCache
+	b.cmdHandler.seenLangs = seenLangs
+	b.cbHandler.seenLangs = seenLangs
+	b.inlineHandler.seenLangs = seenLangs
 	b.cbHandler.ensuredChats = &b.cmdHandler.ensuredChats
 	b.cmdHandler.x1Tracker = b.x1Tracker
 	return b
@@ -561,6 +573,14 @@ func (b *Bot) enqueueAutoSkip(candidate game.ExpiredTurn) bool {
 		if !applied {
 			return
 		}
+		// System message, no actor: it follows the player who must
+		// act next (or the skipped player when nobody is responsible).
+		next := responsiblePlayer(outcome.View)
+		if next <= 0 {
+			next = candidate.PlayerID
+		}
+		lang := b.languageForID(ctx, int64(next))
+		ctx = withLanguage(ctx, lang)
 		notify := b.finalizeOutcome(ctx, outcome)
 		if notify != nil {
 			b.tokens.InvalidateGame(outcome.View.GameID)
@@ -571,11 +591,11 @@ func (b *Bot) enqueueAutoSkip(candidate game.ExpiredTurn) bool {
 			// The target's window expired: the swap proceeds with the chosen
 			// colour and the group gets the normal action confirmation.
 			action := uno.Action{Type: uno.AllowSwap, PlayerID: candidate.PlayerID}
-			b.cmdHandler.reply(ctx, int64(candidate.ChatID), b.renderer.RenderActionConfirmation(candidate.PlayerID, action, outcome), makeGameButtons(outcome.View))
+			b.cmdHandler.reply(ctx, int64(candidate.ChatID), b.renderer.RenderActionConfirmation(lang, candidate.PlayerID, action, outcome), makeGameButtons(lang, outcome.View))
 			return
 		}
 		action := uno.Action{Type: uno.PenaltySkip, PlayerID: candidate.PlayerID}
-		b.cmdHandler.reply(ctx, int64(candidate.ChatID), b.renderer.RenderSkipNotice(candidate.PlayerID, action, outcome), makeGameButtons(outcome.View))
+		b.cmdHandler.reply(ctx, int64(candidate.ChatID), b.renderer.RenderSkipNotice(lang, candidate.PlayerID, action, outcome), makeGameButtons(lang, outcome.View))
 	})
 }
 func (b *Bot) submitUpdate(ctx context.Context, update telego.Update) bool {

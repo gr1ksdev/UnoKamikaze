@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/mymmrac/telego"
 	"strings"
@@ -19,7 +20,7 @@ func (h *CommandHandler) handleSwapGlobal(ctx context.Context, msg *telego.Messa
 		return
 	}
 	if h.globalSettings == nil {
-		h.reply(ctx, msg.Chat.ID, "❌ Configuração global não disponível no momento.", nil)
+		h.reply(ctx, msg.Chat.ID, i18n.T(langFrom(ctx), i18n.ErrGlobalConfigUnavailable), nil)
 		return
 	}
 	if len(fields) > 1 {
@@ -30,17 +31,17 @@ func (h *CommandHandler) handleSwapGlobal(ctx context.Context, msg *telego.Messa
 		case "off", "desligar", "desligada":
 			target = false
 		default:
-			h.reply(ctx, msg.Chat.ID, "⚠️ Use /swap, /swap on ou /swap off.", nil)
+			h.reply(ctx, msg.Chat.ID, i18n.T(langFrom(ctx), i18n.SwapUsage), nil)
 			return
 		}
 		if _, err := h.globalSettings.SetGlobalSwapHands(ctx, target); err != nil {
 			h.logger.WarnContext(ctx, "failed to set global swap hands", "error", err)
-			h.reply(ctx, msg.Chat.ID, "❌ Não foi possível alterar o padrão global.", nil)
+			h.reply(ctx, msg.Chat.ID, i18n.T(langFrom(ctx), i18n.ErrChangeGlobal), nil)
 			return
 		}
 	}
 	globalOn := globalSwapHands(ctx, h.globalSettings, h.logger)
-	h.reply(ctx, msg.Chat.ID, RenderGlobalSwapConfig(globalOn), makeGlobalSwapButtons(globalOn))
+	h.reply(ctx, msg.Chat.ID, RenderGlobalSwapConfig(langFrom(ctx), globalOn), makeGlobalSwapButtons(langFrom(ctx), globalOn))
 }
 
 // rulesForGroup freezes the hand-swap choice into the rules of a new game
@@ -62,7 +63,7 @@ func (h *CommandHandler) handleConfig(ctx context.Context, msg *telego.Message) 
 
 	svc := h.getGroupsService()
 	if svc == nil {
-		h.reply(ctx, chatID, "❌ Configuração não disponível no momento.", nil)
+		h.reply(ctx, chatID, i18n.T(langFrom(ctx), i18n.ErrConfigUnavailable), nil)
 		return
 	}
 
@@ -88,12 +89,12 @@ func (h *CommandHandler) handleConfig(ctx context.Context, msg *telego.Message) 
 	}
 
 	if !allowed {
-		h.reply(ctx, chatID, "⚠️ Somente administradores ou quem adicionou o bot pode alterar esta configuração.", nil)
+		h.reply(ctx, chatID, i18n.T(langFrom(ctx), i18n.OnlyAdminsConfig), nil)
 		return
 	}
 
-	text := h.renderer.RenderGroupConfig(cfg, globalSwapHands(ctx, h.globalSettings, h.logger))
-	buttons := makeGroupConfigButtons(cfg)
+	text := h.renderer.RenderGroupConfig(langFrom(ctx), cfg, globalSwapHands(ctx, h.globalSettings, h.logger))
+	buttons := makeGroupConfigButtons(langFrom(ctx), cfg)
 	h.reply(ctx, chatID, text, buttons)
 }
 
@@ -166,8 +167,9 @@ func (h *CommandHandler) HandleMyChatMember(ctx context.Context, update *telego.
 		}
 	}
 
-	text := h.renderer.RenderGroupWelcome(config)
-	buttons := makeGroupWelcomeButtons(chatID)
+	lang := h.languageFor(ctx, &update.From)
+	text := h.renderer.RenderGroupWelcome(lang, config)
+	buttons := makeGroupWelcomeButtons(lang, chatID)
 	h.reply(ctx, chatID, text, buttons)
 }
 

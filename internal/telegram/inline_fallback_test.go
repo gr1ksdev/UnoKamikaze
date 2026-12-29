@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"errors"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ func TestInlineQueryFallbackFailureDoesNotLoop(t *testing.T) {
 	api.inlineQueryAlwaysErr = true
 	h, idle := inlineFallbackSetup(t, api)
 
-	h.HandleInlineQuery(context.Background(), &telego.InlineQuery{ID: "q1", From: telego.User{ID: int64(idle), FirstName: "Jogador"}})
+	h.HandleInlineQuery(context.Background(), &telego.InlineQuery{ID: "q1", From: telego.User{LanguageCode: "pt-br", ID: int64(idle), FirstName: "Jogador"}})
 
 	if len(api.AnsweredInlines) != 2 {
 		t.Fatalf("expected first attempt plus one fallback, got %d answers", len(api.AnsweredInlines))
@@ -68,7 +69,7 @@ func assertArticleFallback(t *testing.T, api *mockBotAPI) {
 	t.Helper()
 	h, idle := inlineFallbackSetup(t, api)
 
-	h.HandleInlineQuery(context.Background(), &telego.InlineQuery{ID: "q1", From: telego.User{ID: int64(idle), FirstName: "Jogador"}})
+	h.HandleInlineQuery(context.Background(), &telego.InlineQuery{ID: "q1", From: telego.User{LanguageCode: "pt-br", ID: int64(idle), FirstName: "Jogador"}})
 
 	if len(api.AnsweredInlines) != 2 {
 		t.Fatalf("expected the fallback retry, got %d answers", len(api.AnsweredInlines))
@@ -123,7 +124,7 @@ func TestStickerResultsToArticlesPreservesResultID(t *testing.T) {
 			},
 		},
 	}
-	fallback := stickerResultsToArticles(results)
+	fallback := stickerResultsToArticles(i18n.PT, results)
 	if len(fallback) != 1 {
 		t.Fatalf("unexpected fallback: %+v", fallback)
 	}

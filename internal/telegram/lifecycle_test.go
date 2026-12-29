@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -190,7 +191,7 @@ func TestFinalInlineActionAcrossTransports(t *testing.T) {
 				token := issueToken(t, b, view, action)
 				other := createStartedGame(t, svc, -2002, rules)
 				otherToken := issueToken(t, b, other, uno.Action{Type: uno.DrawCard, PlayerID: other.CurrentTurn, Revision: other.Revision})
-				update := telego.Update{UpdateID: 1, ChosenInlineResult: &telego.ChosenInlineResult{ResultID: token, From: telego.User{ID: int64(action.PlayerID), FirstName: "Winner"}}}
+				update := telego.Update{UpdateID: 1, ChosenInlineResult: &telego.ChosenInlineResult{ResultID: token, From: telego.User{LanguageCode: "pt-br", ID: int64(action.PlayerID), FirstName: "Winner"}}}
 				if mode == TransportPolling {
 					api.UpdatesChan <- update
 				} else {
@@ -230,7 +231,7 @@ func TestFinalInlineActionAcrossTransports(t *testing.T) {
 				if _, _, found := b.tokens.GetActionStatus(otherToken); !found {
 					t.Fatal("other game's token invalidated")
 				}
-				b.inlineHandler.HandleInlineQuery(t.Context(), &telego.InlineQuery{ID: "historical", From: telego.User{ID: int64(action.PlayerID)}, Query: ""})
+				b.inlineHandler.HandleInlineQuery(t.Context(), &telego.InlineQuery{ID: "historical", From: telego.User{LanguageCode: "pt-br", ID: int64(action.PlayerID)}, Query: ""})
 				api.mu.Lock()
 				answer := api.AnsweredInlines[len(api.AnsweredInlines)-1]
 				api.mu.Unlock()
@@ -271,7 +272,7 @@ func TestTimeoutQueuedBehindTerminalAction(t *testing.T) {
 					out, err = svc.Apply(ctx, game.Actor{PlayerID: finalAction.PlayerID, ChatID: view.ChatID}, view.GameID, uno.Action{Type: uno.ChooseColor, PlayerID: finalAction.PlayerID, Revision: out.View.Revision, Color: uno.Red})
 				}
 				terminalErr = err
-				b.cmdHandler.reply(ctx, int64(view.ChatID), b.renderer.RenderPublicState(out.View), makeGameButtons(out.View))
+				b.cmdHandler.reply(ctx, int64(view.ChatID), b.renderer.RenderPublicState(i18n.PT, out.View), makeGameButtons(i18n.PT, out.View))
 			})
 			if !b.enqueueAutoSkip(candidates[0]) {
 				t.Fatal("timeout admission failed")
@@ -360,7 +361,7 @@ func TestQueuedActionAfterClosureHasNoContinuation(t *testing.T) {
 			waitSignal(t, entered)
 			b.dispatcher.EnqueueChat(view.ChatID, func(ctx context.Context) { b.cmdHandler.handleCancelar(ctx, view.OwnerID, view.ChatID) })
 			// Consume while cancellation is queued, just as an arriving inline update does.
-			b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: token, From: telego.User{ID: int64(view.CurrentTurn)}})
+			b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: token, From: telego.User{LanguageCode: "pt-br", ID: int64(view.CurrentTurn)}})
 			close(release)
 			flushChat(t, b, view.ChatID)
 			api.mu.Lock()
@@ -374,7 +375,7 @@ func TestQueuedActionAfterClosureHasNoContinuation(t *testing.T) {
 				t.Fatalf("terminal error invites play: %+v", rejected)
 			}
 			b.current.Set(view.CurrentTurn, view.GameID)
-			b.inlineHandler.HandleInlineQuery(t.Context(), &telego.InlineQuery{ID: "old", From: telego.User{ID: int64(view.CurrentTurn)}, Query: ""})
+			b.inlineHandler.HandleInlineQuery(t.Context(), &telego.InlineQuery{ID: "old", From: telego.User{LanguageCode: "pt-br", ID: int64(view.CurrentTurn)}, Query: ""})
 			article := api.AnsweredInlines[len(api.AnsweredInlines)-1].Results[0].(*telego.InlineQueryResultArticle)
 			want := "closed_game"
 			if history == 0 {
@@ -396,7 +397,7 @@ func TestInlineContextAndActionBindingAcrossGroups(t *testing.T) {
 	b.renderer.SetBotID(999)
 	defer b.dispatcher.Stop(time.Second)
 	query := func(user uno.PlayerID, q string) telego.AnswerInlineQueryParams {
-		b.inlineHandler.HandleInlineQuery(t.Context(), &telego.InlineQuery{ID: "query", From: telego.User{ID: int64(user)}, Query: q})
+		b.inlineHandler.HandleInlineQuery(t.Context(), &telego.InlineQuery{ID: "query", From: telego.User{LanguageCode: "pt-br", ID: int64(user)}, Query: q})
 		return api.AnsweredInlines[len(api.AnsweredInlines)-1]
 	}
 	// The empty query resolves the player's current game; it never exposes an
@@ -452,13 +453,13 @@ func TestInlineContextAndActionBindingAcrossGroups(t *testing.T) {
 		t.Fatal("missing draw action")
 	}
 	// Another user cannot consume the token, even while participating in both games.
-	b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: drawToken, From: telego.User{ID: 11}})
+	b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: drawToken, From: telego.User{LanguageCode: "pt-br", ID: 11}})
 	flushChat(t, b, first.ChatID)
 	unchanged, _ := svc.PublicView(t.Context(), first.GameID)
 	if unchanged.Revision != first.Revision {
 		t.Fatal("cross-user action accepted")
 	}
-	chosen := &telego.ChosenInlineResult{ResultID: drawToken, From: telego.User{ID: int64(first.CurrentTurn)}}
+	chosen := &telego.ChosenInlineResult{ResultID: drawToken, From: telego.User{LanguageCode: "pt-br", ID: int64(first.CurrentTurn)}}
 	b.inlineHandler.HandleChosenInlineResult(t.Context(), chosen)
 	flushChat(t, b, first.ChatID)
 	afterFirst, _ := svc.PublicView(t.Context(), first.GameID)
@@ -484,6 +485,7 @@ func TestTimeoutAdvancesOnceAndMentionsResultingPlayer(t *testing.T) {
 	view := createStartedGame(t, svc, -101, uno.BotRules())
 	api := newMockBotAPI()
 	b := New(api, svc, nil, nil, time.Minute, nil)
+	seedSeenLanguage(b, i18n.PT, 11, 22)
 	defer b.dispatcher.Stop(time.Second)
 	b.SetTurnTimeout(time.Nanosecond)
 	b.renderer.SetBotID(999)
@@ -533,7 +535,7 @@ func TestInlineHandCursorCannotCrossContext(t *testing.T) {
 				t.Fatal(err)
 			}
 			b.current.Set(first.CurrentTurn, first.GameID)
-			b.inlineHandler.HandleInlineQuery(t.Context(), &telego.InlineQuery{ID: tc.name, From: telego.User{ID: int64(first.CurrentTurn)}, Query: "", Offset: cursor})
+			b.inlineHandler.HandleInlineQuery(t.Context(), &telego.InlineQuery{ID: tc.name, From: telego.User{LanguageCode: "pt-br", ID: int64(first.CurrentTurn)}, Query: "", Offset: cursor})
 			results := api.AnsweredInlines[len(api.AnsweredInlines)-1].Results
 			cards := 0
 			for _, result := range results {

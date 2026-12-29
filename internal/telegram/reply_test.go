@@ -13,7 +13,7 @@ func TestCommandResponsesMarkTheCommand(t *testing.T) {
 	h.HandleMessage(t.Context(), &telego.Message{
 		MessageID: 123,
 		Chat:      telego.Chat{ID: 55, Type: "private"},
-		From:      &telego.User{ID: 1, FirstName: "Ana"},
+		From:      &telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Ana"},
 		Text:      "/start",
 	})
 	if len(api.SentRichMessages) != 1 {
@@ -27,7 +27,7 @@ func TestCommandResponsesMarkTheCommand(t *testing.T) {
 	h.HandleMessage(t.Context(), &telego.Message{
 		MessageID: 456,
 		Chat:      telego.Chat{ID: -10, Type: "supergroup", Title: "Grupo"},
-		From:      &telego.User{ID: 2, FirstName: "Bob"},
+		From:      &telego.User{LanguageCode: "pt-br", ID: 2, FirstName: "Bob"},
 		Text:      "/help@unokamikaze",
 	})
 	reply = api.SentRichMessages[len(api.SentRichMessages)-1].ReplyParameters
@@ -51,7 +51,7 @@ func TestResetResponseMarksTheCommand(t *testing.T) {
 	h.HandleMessage(t.Context(), &telego.Message{
 		MessageID: 789,
 		Chat:      telego.Chat{ID: -11, Type: "supergroup", Title: "Grupo"},
-		From:      &telego.User{ID: 3, FirstName: "Carol"},
+		From:      &telego.User{LanguageCode: "pt-br", ID: 3, FirstName: "Carol"},
 		Text:      "/reset@unokamikaze",
 	})
 	// /reset is normally routed to the recovery lane before HandleMessage;

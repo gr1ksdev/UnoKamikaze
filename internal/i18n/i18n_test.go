@@ -36,10 +36,12 @@ func TestCatalogComplete(t *testing.T) {
 // Placeholders must survive translation: a dropped %s breaks formatting.
 func TestCatalogPlaceholdersMatch(t *testing.T) {
 	for _, key := range Keys {
-		want := strings.Count(catalogs[PT][key], "%s")
-		for _, lang := range All {
-			if got := strings.Count(catalogs[lang][key], "%s"); got != want {
-				t.Errorf("%s %s has %d placeholders, want %d", lang, key, got, want)
+		for _, verb := range []string{"%s", "%d"} {
+			want := strings.Count(catalogs[PT][key], verb)
+			for _, lang := range All {
+				if got := strings.Count(catalogs[lang][key], verb); got != want {
+					t.Errorf("%s %s has %d %s placeholders, want %d", lang, key, got, verb, want)
+				}
 			}
 		}
 	}
@@ -66,5 +68,39 @@ func TestTFallback(t *testing.T) {
 	}
 	if got := T(EN, GroupOnlyWarning, "/help"); !strings.Contains(got, "/help") {
 		t.Errorf("placeholder not filled: %q", got)
+	}
+}
+
+// Gabriel asked to drop "Kamikaze" from every user-facing text
+// (2026-12-29): the bot is just Uno now. Repository/module names are
+// internal and stay; no catalog text may carry the old name.
+func TestCatalogHasNoKamikaze(t *testing.T) {
+	for _, lang := range All {
+		for key, text := range catalogs[lang] {
+			if strings.Contains(strings.ToLower(text), "kamikaze") {
+				t.Errorf("%s %s still says Kamikaze: %q", lang, key, text)
+			}
+		}
+	}
+	if got := T(PT, WelcomeTitle); got != "👋 Bem-vindo ao Uno!" {
+		t.Errorf("pt welcome = %q", got)
+	}
+}
+
+func TestCardWordPlurals(t *testing.T) {
+	for _, tc := range []struct {
+		lang Lang
+		n    int
+		want string
+	}{
+		{PT, 1, "carta"}, {PT, 2, "cartas"},
+		{EN, 1, "card"}, {EN, 4, "cards"},
+		{ES, 1, "carta"}, {ES, 4, "cartas"},
+		{RU, 1, "карта"}, {RU, 2, "карты"}, {RU, 4, "карты"},
+		{RU, 5, "карт"}, {RU, 11, "карт"}, {RU, 21, "карта"}, {RU, 22, "карты"},
+	} {
+		if got := CardWord(tc.lang, tc.n); got != tc.want {
+			t.Errorf("CardWord(%s, %d) = %q, want %q", tc.lang, tc.n, got, tc.want)
+		}
 	}
 }

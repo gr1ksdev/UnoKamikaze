@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"strings"
 	"testing"
 
@@ -24,7 +25,7 @@ func memberUpdate(chatID int64, oldStatus, newStatus string) *telego.ChatMemberU
 	}
 	return &telego.ChatMemberUpdated{
 		Chat:          telego.Chat{ID: chatID, Type: "supergroup", Title: "Grupo UNO"},
-		From:          telego.User{ID: 100, FirstName: "Admin"},
+		From:          telego.User{LanguageCode: "pt-br", ID: 100, FirstName: "Admin"},
 		OldChatMember: member(oldStatus),
 		NewChatMember: member(newStatus),
 	}
@@ -32,7 +33,7 @@ func memberUpdate(chatID int64, oldStatus, newStatus string) *telego.ChatMemberU
 
 func TestGroupWelcomeMessage(t *testing.T) {
 	r := NewRenderer(nil)
-	text := r.RenderGroupWelcome(groups.Defaults(-1))
+	text := r.RenderGroupWelcome(i18n.PT, groups.Defaults(-1))
 	want := "🎮 <b>Cheguei pra jogar!</b>\n" +
 		"Regras da Casa · ranking por colocação\n" +
 		"/newgame pra abrir uma partida · /settings pra personalizar o grupo"
@@ -44,7 +45,7 @@ func TestGroupWelcomeMessage(t *testing.T) {
 	}
 	legacy := groups.Defaults(-1)
 	legacy.RankingSystem = groups.Legacy
-	if got := r.RenderGroupWelcome(legacy); !strings.Contains(got, "ranking por vitória") {
+	if got := r.RenderGroupWelcome(i18n.PT, legacy); !strings.Contains(got, "ranking por vitória") {
 		t.Fatalf("legacy welcome should name its ranking: %q", got)
 	}
 }
@@ -54,9 +55,9 @@ func TestGroupWelcomeMessage(t *testing.T) {
 func TestNoVisibleCaseiroName(t *testing.T) {
 	r := NewRenderer(nil)
 	surfaces := map[string]string{
-		"welcome": r.RenderGroupWelcome(groups.Defaults(-1)),
-		"help":    r.RenderHelp("unokamikaze"),
-		"config":  r.RenderGroupConfig(groups.Defaults(-1), true),
+		"welcome": r.RenderGroupWelcome(i18n.PT, groups.Defaults(-1)),
+		"help":    RenderHelpLang(i18n.PT, "unokamikaze"),
+		"config":  r.RenderGroupConfig(i18n.PT, groups.Defaults(-1), true),
 	}
 	for name, text := range surfaces {
 		if strings.Contains(strings.ToLower(text), "caseiro") {
@@ -77,7 +78,7 @@ func TestBotRemovedDeletesGroupDataAndDiscardsGame(t *testing.T) {
 	}
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: 10, FirstName: "Player"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Player"},
 		Text: "/newgame@unokamikaze",
 	})
 	if _, err := h.svc.FindChatGame(ctx, game.ChatID(chatID)); err != nil {
@@ -106,7 +107,7 @@ func TestBotRemovedDeletesGroupDataAndDiscardsGame(t *testing.T) {
 	// group row through title/user observation.
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup", Title: "Grupo UNO"},
-		From: &telego.User{ID: 10, FirstName: "Player"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Player"},
 		Text: "/newgame@unokamikaze",
 	})
 	if _, ok := h.groupRepo.configs[chatID]; ok {
@@ -149,7 +150,7 @@ func TestSupergroupMigrationMovesGroupDataAndGame(t *testing.T) {
 	h.cmdHandler.HandleMyChatMember(ctx, memberUpdate(oldID, telego.MemberStatusLeft, telego.MemberStatusMember))
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: oldID, Type: "group"},
-		From: &telego.User{ID: 10, FirstName: "Player"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Player"},
 		Text: "/newgame@unokamikaze",
 	})
 	summary, err := h.svc.FindChatGame(ctx, game.ChatID(oldID))

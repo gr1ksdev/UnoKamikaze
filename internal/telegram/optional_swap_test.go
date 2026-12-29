@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"reflect"
 	"strings"
 	"testing"
@@ -34,7 +35,7 @@ func colorArticle(t *testing.T, results []telego.InlineQueryResult, color uno.Co
 			if a.ReplyMarkup != nil {
 				t.Fatal("callback color keyboard")
 			}
-			if strings.HasSuffix(a.Description, ColorNamePT(color)) {
+			if strings.HasSuffix(a.Description, ColorName(i18n.PT, color)) {
 				selected = a
 			}
 		}
@@ -51,7 +52,7 @@ func TestKeepHandAvailableWithoutEligibleTargets(t *testing.T) {
 	h := NewInlineHandler(newMockBotAPI(), nil, r, tokens, time.Minute, nil, nil)
 	view := game.PlayerGameView{PlayerID: 1, Public: game.PublicGameView{GameID: "game", ChatID: -1, Revision: 8, Phase: uno.ChoosingPlayer, PlayerChooserID: 1, CurrentTurn: 1,
 		Players: []game.PublicPlayer{{ID: 1, Active: true}, {ID: 2, Status: uno.Left}, {ID: 3, Status: uno.WentOut}}}}
-	results := h.playerChoiceResults(1, view)
+	results := h.playerChoiceResults(i18n.PT, 1, view)
 	if len(results) != 1 {
 		t.Fatal("self/left/placed appeared as target", len(results))
 	}
@@ -70,7 +71,7 @@ func TestKeepHandAvailableWithoutEligibleTargets(t *testing.T) {
 
 func TestKeepHandInlineFlowStaleColorAndMultigroup(t *testing.T) {
 	for _, color := range []uno.Color{uno.Red, uno.Blue} {
-		t.Run(ColorNamePT(color), func(t *testing.T) {
+		t.Run(ColorName(i18n.PT, color), func(t *testing.T) {
 			svc, err := game.NewService()
 			if err != nil {
 				t.Fatal(err)
@@ -86,7 +87,7 @@ func TestKeepHandInlineFlowStaleColorAndMultigroup(t *testing.T) {
 				other = 22
 			}
 			choose := func(token string, user uno.PlayerID) {
-				b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: token, From: telego.User{ID: int64(user), FirstName: "Chooser"}})
+				b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: token, From: telego.User{LanguageCode: "pt-br", ID: int64(user), FirstName: "Chooser"}})
 				flushChat(t, b, v.ChatID)
 			}
 			// Play through the same signed action token used by the sticker result.
@@ -97,7 +98,7 @@ func TestKeepHandInlineFlowStaleColorAndMultigroup(t *testing.T) {
 			choose(play, actor)
 			beforeActor, _ := svc.PlayerView(t.Context(), game.Actor{PlayerID: actor}, v.GameID)
 			beforeOther, _ := svc.PlayerView(t.Context(), game.Actor{PlayerID: other}, v.GameID)
-			results, _ := b.inlineHandler.buildPlayerHandResults(t.Context(), actor, v.GameID, "")
+			results, _ := b.inlineHandler.buildPlayerHandResults(t.Context(), i18n.PT, actor, v.GameID, "")
 			keep := choiceArticle(t, results, "➡️ Manter minha mão")
 			choose(keep.ID, other)
 			unchanged, _ := svc.PublicView(t.Context(), v.GameID)
@@ -109,7 +110,7 @@ func TestKeepHandInlineFlowStaleColorAndMultigroup(t *testing.T) {
 			if pending.Phase != uno.ChoosingColor || pending.Revision != v.Revision+2 || pending.CurrentTurn != actor {
 				t.Fatal(pending)
 			}
-			results, _ = b.inlineHandler.buildPlayerHandResults(t.Context(), actor, v.GameID, "")
+			results, _ = b.inlineHandler.buildPlayerHandResults(t.Context(), i18n.PT, actor, v.GameID, "")
 			oldColor := colorArticle(t, results, color)
 			// A join changes revision without changing hands or resolving pending color.
 			joined, err := svc.Apply(t.Context(), game.Actor{PlayerID: 33, ChatID: v.ChatID}, v.GameID, uno.Action{Type: uno.JoinGame, PlayerID: 33, Revision: pending.Revision})
@@ -135,7 +136,7 @@ func TestKeepHandInlineFlowStaleColorAndMultigroup(t *testing.T) {
 			if !reflect.DeepEqual(second, untouched) {
 				t.Fatal("multigroup state changed")
 			}
-			results, _ = b.inlineHandler.buildPlayerHandResults(t.Context(), actor, v.GameID, "")
+			results, _ = b.inlineHandler.buildPlayerHandResults(t.Context(), i18n.PT, actor, v.GameID, "")
 			finalColor := colorArticle(t, results, color)
 			choose(finalColor.ID, other)
 			stable, _ = svc.PublicView(t.Context(), v.GameID)
@@ -188,7 +189,7 @@ func TestSwapRendererUsesResolvedEvents(t *testing.T) {
 	v.TopCard = &uno.Card{Rank: uno.SwapHands}
 	v.ActiveColor = uno.Blue
 	for _, kind := range []uno.EventType{uno.HandsSwapped, uno.HandKept} {
-		text := plainGameplay(r.RenderActionConfirmation(11, uno.Action{Type: uno.ChooseColor, Color: uno.Blue}, game.Outcome{View: v, Events: []uno.Event{{Type: kind, PlayerID: 11, TargetID: 22}}}))
+		text := plainGameplay(r.RenderActionConfirmation(i18n.PT, 11, uno.Action{Type: uno.ChooseColor, Color: uno.Blue}, game.Outcome{View: v, Events: []uno.Event{{Type: kind, PlayerID: 11, TargetID: 22}}}))
 		requireGameplay(t, text, "Vez de: Mezi")
 		if kind == uno.HandKept {
 			requireGameplay(t, text, "Vez de: Mezi")
@@ -197,7 +198,7 @@ func TestSwapRendererUsesResolvedEvents(t *testing.T) {
 		}
 	}
 	for _, action := range []uno.Action{{Type: uno.ChoosePlayer, TargetID: 22}, {Type: uno.KeepHand}} {
-		text := r.RenderActionConfirmation(11, action, game.Outcome{View: v})
+		text := r.RenderActionConfirmation(i18n.PT, 11, action, game.Outcome{View: v})
 		if strings.Contains(text, "trocou as mãos") || strings.Contains(text, "manteve sua mão") {
 			t.Fatal("selection claimed resolved effect", text)
 		}
@@ -228,12 +229,12 @@ func TestSwapInlineTargetDepartureInvalidatesColor(t *testing.T) {
 	defer b.dispatcher.Stop(time.Second)
 	b.renderer.userCache.Put(other, "Target", "")
 	choose := func(token string) {
-		b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: token, From: telego.User{ID: int64(actor)}})
+		b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: token, From: telego.User{LanguageCode: "pt-br", ID: int64(actor)}})
 		flushChat(t, b, v.ChatID)
 	}
-	results, _ := b.inlineHandler.buildPlayerHandResults(t.Context(), actor, v.GameID, "")
+	results, _ := b.inlineHandler.buildPlayerHandResults(t.Context(), i18n.PT, actor, v.GameID, "")
 	choose(choiceArticle(t, results, "🔄 Trocar com Target").ID)
-	results, _ = b.inlineHandler.buildPlayerHandResults(t.Context(), actor, v.GameID, "")
+	results, _ = b.inlineHandler.buildPlayerHandResults(t.Context(), i18n.PT, actor, v.GameID, "")
 	old := colorArticle(t, results, uno.Green)
 	pending, _ := svc.PublicView(t.Context(), v.GameID)
 	out, err = svc.Apply(t.Context(), game.Actor{PlayerID: other, ChatID: v.ChatID}, v.GameID, uno.Action{Type: uno.LeaveGame, PlayerID: other, Revision: pending.Revision})
@@ -248,14 +249,14 @@ func TestSwapInlineTargetDepartureInvalidatesColor(t *testing.T) {
 	if status != "stale" {
 		t.Fatal(status)
 	}
-	results, _ = b.inlineHandler.buildPlayerHandResults(t.Context(), actor, v.GameID, "")
+	results, _ = b.inlineHandler.buildPlayerHandResults(t.Context(), i18n.PT, actor, v.GameID, "")
 	for _, result := range results {
 		if a, ok := result.(*telego.InlineQueryResultArticle); ok && a.Title == "🔄 Trocar com Target" {
 			t.Fatal("departed target offered")
 		}
 	}
 	choose(choiceArticle(t, results, "➡️ Manter minha mão").ID)
-	results, _ = b.inlineHandler.buildPlayerHandResults(t.Context(), actor, v.GameID, "")
+	results, _ = b.inlineHandler.buildPlayerHandResults(t.Context(), i18n.PT, actor, v.GameID, "")
 	keptView, _ := svc.PlayerView(t.Context(), game.Actor{PlayerID: actor}, v.GameID)
 	foundHand := false
 	for _, result := range results {
@@ -265,7 +266,7 @@ func TestSwapInlineTargetDepartureInvalidatesColor(t *testing.T) {
 		}
 		foundHand = true
 		for _, cv := range keptView.Hand {
-			if !strings.Contains(a.Description, CardRepr(cv.Card)) {
+			if !strings.Contains(a.Description, CardRepr(i18n.PT, cv.Card)) {
 				t.Fatalf("kept hand not shown: %q", a.Description)
 			}
 		}

@@ -66,7 +66,7 @@ func newMockBotAPI() *mockBotAPI {
 	return &mockBotAPI{
 		MeUser: &telego.BotFullInfo{
 			ID:                    12345,
-			FirstName:             "UnoKamikaze",
+			FirstName:             "Uno",
 			Username:              "unokamikaze",
 			SupportsInlineQueries: true,
 		},

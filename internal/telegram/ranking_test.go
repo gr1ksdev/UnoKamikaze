@@ -82,7 +82,7 @@ func TestRenderGroupRankingFormatsAndUnicode(t *testing.T) {
 }
 
 func TestRankingPreservesObservedDotName(t *testing.T) {
-	name := observedName(telego.User{ID: 123, FirstName: "."})
+	name := observedName(telego.User{LanguageCode: "pt-br", ID: 123, FirstName: "."})
 	group := ranking.GroupRanking{System: groups.Updated, MonthName: "Setembro", Total: 1, Entries: []ranking.Entry{{UserID: 123, DisplayName: name, Score: 3000}}}
 	if name != "." || RenderGroupRanking(group) != "🏆 Ranking do grupo · Setembro\n\n🥇 . · 30,00 pts" {
 		t.Fatal("observed name was changed: ", RenderGroupRanking(group))
@@ -121,7 +121,7 @@ func TestRenderPointsMedalsAndPositions(t *testing.T) {
 	for i := 1; i <= 10; i++ {
 		r.Players = append(r.Players, ranking.Player{UserID: int64(i), DisplayName: fmt.Sprintf("P%d", i), Position: i, FinalStatus: "playing", Score: 100})
 	}
-	text := renderPoints(r)
+	text := renderPoints(i18n.PT, r)
 	for i, label := range []string{"🥇", "🥈", "🥉", "4.", "5.", "6.", "7.", "8.", "9.", "10."} {
 		if !strings.Contains(text, fmt.Sprintf("%s P%d · +1,00 pts", label, i+1)) {
 			t.Fatal(text)
@@ -179,6 +179,7 @@ func TestPostCommitRankingReadsUpdatedHistoryAndMatchesCommand(t *testing.T) {
 	svc, _ := game.NewService()
 	api := newMockBotAPI()
 	b := newTestBot(api, svc, nil, nil, 0, nil)
+	seedSeenLanguage(b, i18n.PT, 11, 22)
 	repo := &resultRepo{commit: ranking.Commit{Scored: true}, entered: make(chan struct{}), release: make(chan struct{})}
 	b.SetResultRepository(repo)
 	reads := 0
@@ -252,7 +253,7 @@ func TestInlineScoredClosureSendsExactlyResultAndRanking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: token, From: telego.User{ID: int64(view.CurrentTurn), FirstName: "João <&>"}})
+	b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: token, From: telego.User{LanguageCode: "pt-br", ID: int64(view.CurrentTurn), FirstName: "João <&>"}})
 	flushChat(t, b, view.ChatID)
 	if len(api.SentMessages) != 1 || len(api.SentRichMessages) != 1 {
 		t.Fatalf("expected result message plus rich ranking: %+v %+v", api.SentMessages, api.SentRichMessages)

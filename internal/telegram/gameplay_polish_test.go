@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"fmt"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"regexp"
 	"strings"
 	"testing"
@@ -43,7 +44,7 @@ func TestGameplayCardColorAndPenalty(t *testing.T) {
 				if rank == uno.DrawTwo || rank == uno.WildDrawFour {
 					v.DrawCounter = 6
 				}
-				text := plainGameplay(r.RenderPublicState(v))
+				text := plainGameplay(r.RenderPublicState(i18n.PT, v))
 				requireGameplay(t, text, "🃏 Topo:", "Vez de: Mezi", "👥 Mezi (3) → Jeesttin (3) → Freddy (3)")
 				if strings.Contains(text, "🎨 Cor:") != colorless {
 					t.Fatalf("wrong color visibility: %s", text)
@@ -68,7 +69,7 @@ func TestGameplayOrderFollowsDirectionAndLateJoin(t *testing.T) {
 		if dir < 0 {
 			want = "👥 Mezi (3) → Freddy (3) → Jeesttin (3)"
 		}
-		requireGameplay(t, plainGameplay(r.RenderPublicState(v)), want)
+		requireGameplay(t, plainGameplay(r.RenderPublicState(i18n.PT, v)), want)
 		// Physical insertion before current clockwise; after current counter-clockwise.
 		if dir > 0 {
 			v.Order = []uno.PlayerID{11, 44, 22, 33}
@@ -76,9 +77,9 @@ func TestGameplayOrderFollowsDirectionAndLateJoin(t *testing.T) {
 			v.Order = []uno.PlayerID{11, 22, 44, 33}
 		}
 		v.Players = append(v.Players, game.PublicPlayer{ID: 44, Active: true, CardCount: 7})
-		requireGameplay(t, plainGameplay(r.RenderPublicState(v)), want+" → Novo (7)")
+		requireGameplay(t, plainGameplay(r.RenderPublicState(i18n.PT, v)), want+" → Novo (7)")
 		v.Players[0].Active = false
-		text := plainGameplay(r.RenderPublicState(v))
+		text := plainGameplay(r.RenderPublicState(i18n.PT, v))
 		if strings.Contains(text, "Freddy") {
 			t.Fatal("finished player remains in active order", text)
 		}
@@ -91,7 +92,7 @@ func TestGameplayActionEffectResultAndFinish(t *testing.T) {
 	out.View.Placements = []uno.Placement{{PlayerID: 11, Position: 1, WentOut: true}}
 	out.View.Order = []uno.PlayerID{22, 33}
 	out.View.Players[0].Active = false
-	text := plainGameplay(r.RenderActionConfirmation(11, uno.Action{Type: uno.PlayCard}, out))
+	text := plainGameplay(r.RenderActionConfirmation(i18n.PT, 11, uno.Action{Type: uno.PlayCard}, out))
 	requireGameplay(t, text, "Vez de: Mezi")
 	if strings.Contains(text, "👥") {
 		t.Fatalf("turn message must not carry the order line: %s", text)
@@ -105,7 +106,7 @@ func TestGameplayActionEffectResultAndFinish(t *testing.T) {
 	// Without a DirectionChanged event a Skip must not invent a reversal.
 	out.Events = []uno.Event{{Type: uno.PlayerSkipped, PlayerID: 33}}
 	out.View.TopCard = &uno.Card{Color: uno.Red, Rank: uno.Skip}
-	text = plainGameplay(r.RenderActionConfirmation(11, uno.Action{Type: uno.PlayCard}, out))
+	text = plainGameplay(r.RenderActionConfirmation(i18n.PT, 11, uno.Action{Type: uno.PlayCard}, out))
 	if strings.Contains(text, "sentido foi invertido") {
 		t.Fatal(text)
 	}
@@ -115,7 +116,7 @@ func TestGameplayActionEffectResultAndFinish(t *testing.T) {
 	out.View.CloseReason = game.Completed
 	out.View.Placements = []uno.Placement{{PlayerID: 11, Position: 1}, {PlayerID: 22, Position: 2}, {PlayerID: 33, Position: 3}, {PlayerID: 44, Position: 4}}
 	out.Events = append(out.Events, uno.Event{Type: uno.PlayerWon, PlayerID: 22, Position: 2})
-	text = plainGameplay(r.RenderActionConfirmation(22, uno.Action{Type: uno.PlayCard}, out))
+	text = plainGameplay(r.RenderActionConfirmation(i18n.PT, 22, uno.Action{Type: uno.PlayCard}, out))
 	requireGameplay(t, text, "🏆 Partida encerrada\n\n🥇 Freddy\n🥈 Mezi\n🥉 Jeesttin\n4. Novo")
 	if strings.Count(text, "Partida encerrada") != 1 || strings.Contains(text, "chegou ao fim") || strings.Contains(text, "🎯 Vez:") || strings.Contains(text, "👥") {
 		t.Fatal(text)
@@ -123,7 +124,7 @@ func TestGameplayActionEffectResultAndFinish(t *testing.T) {
 	// The final message carries placements, not per-event winner sentences.
 	for position := 1; position <= 5; position++ {
 		out.Events = []uno.Event{{Type: uno.PlayerWon, PlayerID: 22, Position: position}}
-		text = plainGameplay(r.RenderActionConfirmation(22, uno.Action{Type: uno.PlayCard}, out))
+		text = plainGameplay(r.RenderActionConfirmation(i18n.PT, 22, uno.Action{Type: uno.PlayCard}, out))
 		requireGameplay(t, text, "🏆 Partida encerrada")
 	}
 }
@@ -134,7 +135,7 @@ func TestGameplayChoicesMentionsEscapingAndPlacements(t *testing.T) {
 		v.Phase = phase
 		v.ColorChooserID = 22
 		v.PlayerChooserID = 22
-		text := r.RenderPublicState(v)
+		text := r.RenderPublicState(i18n.PT, v)
 		assertMentionTargets(t, text, r.userCache, 22, 999)
 		requireGameplay(t, text, "Freddy &lt;&amp;&gt;")
 		if phase == uno.ChoosingPlayer {
@@ -149,19 +150,19 @@ func TestGameplayChoicesMentionsEscapingAndPlacements(t *testing.T) {
 	v.TopCard = &uno.Card{Color: uno.NoColor, Rank: uno.WildDrawFour}
 	v.ActiveColor = uno.Yellow
 	v.DrawCounter = 4
-	text := r.RenderActionConfirmation(22, uno.Action{Type: uno.ChooseColor, Color: uno.Yellow}, game.Outcome{View: v})
+	text := r.RenderActionConfirmation(i18n.PT, 22, uno.Action{Type: uno.ChooseColor, Color: uno.Yellow}, game.Outcome{View: v})
 	assertMentionTargets(t, text, r.userCache, 33, 999)
 	requireGameplay(t, plainGameplay(text), "Vez de: Jeesttin")
 	v.TopCard = &uno.Card{Color: uno.NoColor, Rank: uno.SwapHands}
 	v.DrawCounter = 0
-	text = r.RenderActionConfirmation(22, uno.Action{Type: uno.ChooseColor, Color: uno.Yellow}, game.Outcome{View: v, Events: []uno.Event{{Type: uno.HandsSwapped, PlayerID: 22, TargetID: 11}}})
+	text = r.RenderActionConfirmation(i18n.PT, 22, uno.Action{Type: uno.ChooseColor, Color: uno.Yellow}, game.Outcome{View: v, Events: []uno.Event{{Type: uno.HandsSwapped, PlayerID: 22, TargetID: 11}}})
 	assertMentionTargets(t, text, r.userCache, 33, 999)
 	requireGameplay(t, plainGameplay(text), "Vez de: Jeesttin")
 	v.Placements = []uno.Placement{{PlayerID: 11, Position: 1}, {PlayerID: 22, Position: 2}}
 	v.Order = []uno.PlayerID{33}
 	v.Players[0].Active = false
 	v.Players[1].Active = false
-	text = plainGameplay(r.RenderPublicState(v))
+	text = plainGameplay(r.RenderPublicState(i18n.PT, v))
 	requireGameplay(t, text, "🏅 Classificação\n🥇 Freddy &lt;&amp;&gt;\n🥈 Mezi", "👥 Jeesttin (3)")
 	if strings.Contains(text, " | ") {
 		t.Fatal(text)
@@ -179,7 +180,7 @@ func TestConfirmationNarratesDrawAndAccumulatedPenalty(t *testing.T) {
 		{Type: uno.CardsDrawn, PlayerID: 22, Count: 1},
 		{Type: uno.TurnChanged, PlayerID: 33},
 	}}
-	text := plainGameplay(r.RenderActionConfirmation(22, uno.Action{Type: uno.DrawCard}, out))
+	text := plainGameplay(r.RenderActionConfirmation(i18n.PT, 22, uno.Action{Type: uno.DrawCard}, out))
 	requireGameplay(t, text, "Vez de: Jeesttin")
 	if strings.Contains(text, "comprou e passou") {
 		t.Fatalf("voluntary buy was narrated as an automatic pass: %s", text)
@@ -192,7 +193,7 @@ func TestConfirmationNarratesDrawAndAccumulatedPenalty(t *testing.T) {
 	v.CurrentTurn = 22
 	out.View = v
 	out.Events = []uno.Event{{Type: uno.CardsDrawn, PlayerID: 22, Count: 1}}
-	text = plainGameplay(r.RenderActionConfirmation(22, uno.Action{Type: uno.DrawCard}, out))
+	text = plainGameplay(r.RenderActionConfirmation(i18n.PT, 22, uno.Action{Type: uno.DrawCard}, out))
 	requireGameplay(t, text, "Vez de: Mezi")
 	if strings.Contains(text, "passou a vez") {
 		t.Fatalf("retained draw was narrated as a pass: %s", text)
@@ -205,7 +206,7 @@ func TestConfirmationNarratesDrawAndAccumulatedPenalty(t *testing.T) {
 		{Type: uno.CardsDrawn, PlayerID: 22, Count: 6},
 		{Type: uno.TurnChanged, PlayerID: 33},
 	}
-	text = plainGameplay(r.RenderActionConfirmation(22, uno.Action{Type: uno.DrawCard}, out))
+	text = plainGameplay(r.RenderActionConfirmation(i18n.PT, 22, uno.Action{Type: uno.DrawCard}, out))
 	requireGameplay(t, text, "Vez de: Jeesttin")
 	if strings.Contains(text, "passou a vez") {
 		t.Fatalf("stack payment narrated as voluntary pass: %s", text)
@@ -214,7 +215,7 @@ func TestConfirmationNarratesDrawAndAccumulatedPenalty(t *testing.T) {
 	// A pending stack is stated right above the turn line.
 	v.CurrentTurn = 22
 	v.DrawCounter = 8
-	text = plainGameplay(r.RenderActionConfirmation(11, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v}))
+	text = plainGameplay(r.RenderActionConfirmation(i18n.PT, 11, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v}))
 	requireGameplay(t, text, "⚠️ Compra acumulada: 8 cartas\nVez de: Mezi")
 
 	// While a stacked +4 still waits for its colour choice, the view carries
@@ -224,7 +225,7 @@ func TestConfirmationNarratesDrawAndAccumulatedPenalty(t *testing.T) {
 	v.Phase = uno.ChoosingColor
 	v.ColorChooserID = 22
 	v.DrawCounter = 6
-	text = plainGameplay(r.RenderActionConfirmation(11, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v}))
+	text = plainGameplay(r.RenderActionConfirmation(i18n.PT, 11, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v}))
 	if text != "⚠️ Compra acumulada: 6 cartas\n🎨 Mezi, escolha uma cor:" {
 		t.Fatalf("unexpected +4 colour-choice message: %s", text)
 	}
@@ -234,7 +235,7 @@ func TestConfirmationNarratesDrawAndAccumulatedPenalty(t *testing.T) {
 
 	// A plain wild asks for the colour with nothing else around it.
 	v.DrawCounter = 0
-	text = plainGameplay(r.RenderActionConfirmation(22, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v}))
+	text = plainGameplay(r.RenderActionConfirmation(i18n.PT, 22, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v}))
 	if text != "🎨 Mezi, escolha uma cor:" {
 		t.Fatalf("unexpected wild colour-choice message: %s", text)
 	}
@@ -243,7 +244,7 @@ func TestConfirmationNarratesDrawAndAccumulatedPenalty(t *testing.T) {
 	// A finished game never carries the accumulated line.
 	v.Closed = true
 	v.Phase = uno.Finished
-	text = plainGameplay(r.RenderActionConfirmation(11, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v}))
+	text = plainGameplay(r.RenderActionConfirmation(i18n.PT, 11, uno.Action{Type: uno.PlayCard}, game.Outcome{View: v}))
 	if strings.Contains(text, "Compra acumulada") {
 		t.Fatalf("accumulated line leaked into final state: %s", text)
 	}
@@ -260,14 +261,14 @@ func TestStartFlowAsksForColourOnWildOpening(t *testing.T) {
 	v.Phase = uno.ChoosingColor
 	v.ColorChooserID = 22
 	v.TopCard = &uno.Card{Color: uno.NoColor, Rank: uno.Wild}
-	sendStartFlow(t.Context(), api, r, -100, v)
+	sendStartFlow(withLanguage(t.Context(), i18n.PT), api, r, -100, v)
 	if got := plainGameplay(api.LastSentMessage()); got != "🚀 Partida iniciada!\n\n🎨 Mezi, escolha uma cor:" {
 		t.Fatalf("unexpected wild-opening start message: %s", got)
 	}
 
 	v.Phase = uno.TakingTurn
 	v.TopCard = &uno.Card{Color: uno.Red, Rank: uno.Four}
-	sendStartFlow(t.Context(), api, r, -100, v)
+	sendStartFlow(withLanguage(t.Context(), i18n.PT), api, r, -100, v)
 	if got := plainGameplay(api.LastSentMessage()); got != "🚀 Partida iniciada!\n\nVez de: Mezi" {
 		t.Fatalf("unexpected normal start message: %s", got)
 	}

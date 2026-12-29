@@ -240,7 +240,7 @@ func TestImportRanking_PermissionsAndPrivateChat(t *testing.T) {
 	h.api.ChatMembers[20] = &telego.ChatMemberMember{Status: telego.MemberStatusMember}
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: 20, FirstName: "Bob"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 20, FirstName: "Bob"},
 		Text: "/importranking@unokamikaze\nVolin - 10",
 	})
 	if !strings.Contains(h.api.LastSentMessage(), "Apenas administradores") {
@@ -268,7 +268,7 @@ func TestImportRanking_UpdatedAlertConfirmPassiveObserveResyncAndManualLink(t *t
 	rankingMsg := &telego.Message{
 		MessageID: 10,
 		Chat:      telego.Chat{ID: chatID, Type: "supergroup"},
-		From:      &telego.User{ID: 999, FirstName: "OldBot", IsBot: true},
+		From:      &telego.User{LanguageCode: "pt-br", ID: 999, FirstName: "OldBot", IsBot: true},
 		Text:      "Ranking del mes \nVolin - 10\n❀ೃ ⩜⃝ Melinda ⩜⃝ೃ❀ೃ - 3\nOldName - 2",
 	}
 
@@ -276,7 +276,7 @@ func TestImportRanking_UpdatedAlertConfirmPassiveObserveResyncAndManualLink(t *t
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		MessageID:      11,
 		Chat:           telego.Chat{ID: chatID, Type: "supergroup"},
-		From:           &telego.User{ID: adminID, FirstName: "Admin"},
+		From:           &telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Admin"},
 		ReplyToMessage: rankingMsg,
 		Text:           "/importranking@unokamikaze",
 	})
@@ -294,7 +294,7 @@ func TestImportRanking_UpdatedAlertConfirmPassiveObserveResyncAndManualLink(t *t
 	// 2. Cancel first -> group stays Updated and stage is discarded.
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_cancel",
-		From:    telego.User{ID: adminID, FirstName: "Admin"},
+		From:    telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Admin"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID, Type: "supergroup"}, MessageID: 12},
 		Data:    cancelData,
 	})
@@ -307,7 +307,7 @@ func TestImportRanking_UpdatedAlertConfirmPassiveObserveResyncAndManualLink(t *t
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		MessageID:      13,
 		Chat:           telego.Chat{ID: chatID, Type: "supergroup"},
-		From:           &telego.User{ID: adminID, FirstName: "Admin"},
+		From:           &telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Admin"},
 		ReplyToMessage: rankingMsg,
 		Text:           "/importranking@unokamikaze",
 	})
@@ -316,7 +316,7 @@ func TestImportRanking_UpdatedAlertConfirmPassiveObserveResyncAndManualLink(t *t
 
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_confirm",
-		From:    telego.User{ID: adminID, FirstName: "Admin"},
+		From:    telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Admin"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID, Type: "supergroup"}, MessageID: 14},
 		Data:    confirmData,
 	})
@@ -338,14 +338,14 @@ func TestImportRanking_UpdatedAlertConfirmPassiveObserveResyncAndManualLink(t *t
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		MessageID: 15,
 		Chat:      telego.Chat{ID: chatID, Type: "supergroup"},
-		From:      &telego.User{ID: 102, FirstName: "❀ೃ ⩜⃝ Melinda ⩜⃝ೃ❀ೃ"},
+		From:      &telego.User{LanguageCode: "pt-br", ID: 102, FirstName: "❀ೃ ⩜⃝ Melinda ⩜⃝ೃ❀ೃ"},
 		Text:      "oi gente!",
 	})
 
 	// 5. Admin clicks 🔄 Reconciliar pendentes -> Melinda is linked & credited, Volin is NOT doubled.
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_resync",
-		From:    telego.User{ID: adminID, FirstName: "Admin"},
+		From:    telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Admin"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID, Type: "supergroup"}, MessageID: 14},
 		Data:    resyncData,
 	})
@@ -360,13 +360,13 @@ func TestImportRanking_UpdatedAlertConfirmPassiveObserveResyncAndManualLink(t *t
 	playerMsg := &telego.Message{
 		MessageID: 16,
 		Chat:      telego.Chat{ID: chatID, Type: "supergroup"},
-		From:      &telego.User{ID: 103, FirstName: "NewName"},
+		From:      &telego.User{LanguageCode: "pt-br", ID: 103, FirstName: "NewName"},
 		Text:      "mudei de nick!",
 	}
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		MessageID:      17,
 		Chat:           telego.Chat{ID: chatID, Type: "supergroup"},
-		From:           &telego.User{ID: adminID, FirstName: "Admin"},
+		From:           &telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Admin"},
 		ReplyToMessage: playerMsg,
 		Text:           "/importranking@unokamikaze link 3",
 	})
@@ -388,13 +388,13 @@ func TestImportRanking_BlocksWhenGameActive(t *testing.T) {
 	// Start a lobby in the group
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: adminID, FirstName: "Admin"},
+		From: &telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Admin"},
 		Text: "/newgame@unokamikaze",
 	})
 
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: adminID, FirstName: "Admin"},
+		From: &telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Admin"},
 		Text: fmt.Sprintf("/importranking@unokamikaze\nVolin - 10"),
 	})
 	if !strings.Contains(h.api.LastSentMessage(), "partida em andamento") {

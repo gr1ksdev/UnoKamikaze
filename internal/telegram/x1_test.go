@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"errors"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +61,7 @@ func TestX1NewSendsNormalMessageWithPrimaryButton(t *testing.T) {
 	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{
 		MessageID: 10,
 		Chat:      telego.Chat{ID: -100, Type: "group", Title: "Grupo"},
-		From:      &telego.User{ID: 1, FirstName: "Ana"},
+		From:      &telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Ana"},
 		Text:      "/x1new@unokamikaze",
 	})
 	if len(api.SentMessages) != 1 {
@@ -93,7 +94,7 @@ func TestX1EnterAndPlayStartTheDuel(t *testing.T) {
 	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{
 		MessageID: 10,
 		Chat:      telego.Chat{ID: -100, Type: "group", Title: "Grupo"},
-		From:      &telego.User{ID: 1, FirstName: "Ana"},
+		From:      &telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Ana"},
 		Text:      "/x1new@unokamikaze",
 	})
 	id := x1DuelID(t, b, -100)
@@ -101,7 +102,7 @@ func TestX1EnterAndPlayStartTheDuel(t *testing.T) {
 	b.cbHandler.HandleCallback(t.Context(), &telego.CallbackQuery{
 		ID:   "cb1",
 		Data: "x1enter_" + string(id),
-		From: telego.User{ID: 1, FirstName: "Ana"},
+		From: telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Ana"},
 		Message: &telego.Message{
 			MessageID: 11,
 			Chat:      telego.Chat{ID: -100, Type: "group"},
@@ -114,7 +115,7 @@ func TestX1EnterAndPlayStartTheDuel(t *testing.T) {
 	b.cbHandler.HandleCallback(t.Context(), &telego.CallbackQuery{
 		ID:   "cb2",
 		Data: "x1enter_" + string(id),
-		From: telego.User{ID: 2, FirstName: "Bia"},
+		From: telego.User{LanguageCode: "pt-br", ID: 2, FirstName: "Bia"},
 		Message: &telego.Message{
 			MessageID: 11,
 			Chat:      telego.Chat{ID: -100, Type: "group"},
@@ -143,7 +144,7 @@ func TestX1EnterAndPlayStartTheDuel(t *testing.T) {
 	b.cbHandler.HandleCallback(t.Context(), &telego.CallbackQuery{
 		ID:   "cb3",
 		Data: "x1play_" + string(id),
-		From: telego.User{ID: 999, FirstName: "Terceiro"},
+		From: telego.User{LanguageCode: "pt-br", ID: 999, FirstName: "Terceiro"},
 		Message: &telego.Message{
 			MessageID: 11,
 			Chat:      telego.Chat{ID: -100, Type: "group"},
@@ -169,7 +170,7 @@ func TestX1HistorySendsRichBlocks(t *testing.T) {
 	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{
 		MessageID: 20,
 		Chat:      telego.Chat{ID: 555, Type: "private"},
-		From:      &telego.User{ID: 1, FirstName: "Ana"},
+		From:      &telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Ana"},
 		Text:      "/x1history",
 	})
 	if len(api.SentRichMessages) != 1 {
@@ -188,12 +189,13 @@ func TestX1HistorySendsRichBlocks(t *testing.T) {
 
 func TestX1HistoryFallsBackToPlainMessage(t *testing.T) {
 	b, api := x1Fixture(t)
+	seedSeenLanguage(b, i18n.PT, 1, 2)
 	api.SendRichMessageErr = errors.New("rich rejected")
 	b.cmdHandler.x1Repo = &mockX1Repository{opponents: []x1.Opponent{{UserID: 2, Name: "Bia", Wins: 3, Losses: 1}}}
 	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{
 		MessageID: 20,
 		Chat:      telego.Chat{ID: 555, Type: "private"},
-		From:      &telego.User{ID: 1, FirstName: "Ana"},
+		From:      &telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Ana"},
 		Text:      "/x1history",
 	})
 	if len(api.SentMessages) != 1 || !strings.Contains(api.SentMessages[0].Text, "Histórico de Duelos") {
@@ -203,6 +205,7 @@ func TestX1HistoryFallsBackToPlainMessage(t *testing.T) {
 
 func TestX1DuelNotificationUsesFimDeDueloMessage(t *testing.T) {
 	b, api := x1Fixture(t)
+	seedSeenLanguage(b, i18n.PT, 1, 2)
 	b.x1Repo = &mockX1Repository{pair: x1.Pair{NameA: "Ana", NameB: "Bia", WinsA: 3, WinsB: 2}}
 	b.NotifyCommitted(t.Context(), ranking.Result{
 		RoomType: ranking.RoomDuel,
@@ -230,6 +233,7 @@ func TestX1DuelNotificationUsesFimDeDueloMessage(t *testing.T) {
 
 func TestX1DuelNotificationFallsBackToPlainMessage(t *testing.T) {
 	b, api := x1Fixture(t)
+	seedSeenLanguage(b, i18n.PT, 1, 2)
 	api.SendRichMessageErr = errors.New("rich rejected")
 	b.x1Repo = &mockX1Repository{pair: x1.Pair{NameA: "Ana", NameB: "Bia", WinsA: 3, WinsB: 2}}
 	b.NotifyCommitted(t.Context(), ranking.Result{

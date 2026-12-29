@@ -71,12 +71,12 @@ func TestPrivateStartRichWithPhotoAndButtons(t *testing.T) {
 		wantTitle    string
 		wantButton   string
 	}{
-		{"pt-br", "Bem-vindo ao UnoKamikaze", "Adicionar a um grupo"},
-		{"en", "Welcome to UnoKamikaze", "Add to a group"},
-		{"es", "Bienvenido a UnoKamikaze", "Añadir a un grupo"},
-		{"ru", "Добро пожаловать в UnoKamikaze", "Добавить в группу"},
-		{"de", "Welcome to UnoKamikaze", "Add to a group"}, // unsupported -> English
-		{"", "Welcome to UnoKamikaze", "Add to a group"},   // undetected -> English
+		{"pt-br", "Bem-vindo ao Uno!", "Adicionar a um grupo"},
+		{"en", "Welcome to Uno!", "Add to a group"},
+		{"es", "Bienvenido a Uno!", "Añadir a un grupo"},
+		{"ru", "Добро пожаловать в Uno!", "Добавить в группу"},
+		{"de", "Welcome to Uno!", "Add to a group"}, // unsupported -> English
+		{"", "Welcome to Uno!", "Add to a group"},   // undetected -> English
 	} {
 		api := newMockBotAPI()
 		cmd, _ := newLanguageHandlers(api, &fakeLanguageStore{})
@@ -121,7 +121,7 @@ func TestPrivateStartFallsBackToText(t *testing.T) {
 	if len(api.SentMessages) != 1 {
 		t.Fatalf("fallback text not sent: %+v", api.SentMessages)
 	}
-	if !strings.Contains(api.SentMessages[0].Text, "Bem-vindo ao UnoKamikaze") {
+	if !strings.Contains(api.SentMessages[0].Text, "Bem-vindo ao Uno!") {
 		t.Fatalf("unexpected fallback: %s", api.SentMessages[0].Text)
 	}
 	if api.SentMessages[0].ReplyMarkup == nil {
@@ -196,7 +196,7 @@ func TestLanguagePickerSavesAndEditsStart(t *testing.T) {
 	}
 	back := api.EditedMessages[1]
 	if back.MessageID != 3 || back.RichMessage == nil ||
-		!strings.Contains(back.RichMessage.HTML, "Bienvenido a UnoKamikaze") {
+		!strings.Contains(back.RichMessage.HTML, "Bienvenido a Uno!") {
 		t.Fatalf("parent not edited back to Spanish /start: %+v", back)
 	}
 	if len(api.AnsweredCallbacks) == 0 ||
@@ -341,7 +341,7 @@ func TestMenuBackEditsParentAndRichFailureFallsBackToTextEdit(t *testing.T) {
 	}
 	back := api.EditedMessages[1]
 	if back.MessageID != 3 || back.RichMessage == nil ||
-		!strings.Contains(back.RichMessage.HTML, "Bem-vindo ao UnoKamikaze") ||
+		!strings.Contains(back.RichMessage.HTML, "Bem-vindo ao Uno!") ||
 		len(back.RichMessage.Media) != 1 {
 		t.Fatalf("back did not restore /start panel: %+v", back)
 	}

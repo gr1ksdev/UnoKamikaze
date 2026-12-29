@@ -251,6 +251,6 @@ func (h *CommandHandler) handlePrivateRanking(ctx context.Context, chatID int64,
 	h.sendPrivateRankingRich(ctx, chatID, lang, rankings)
 }
 
-func (h *CommandHandler) gameMarkup(view game.PublicGameView) *telego.InlineKeyboardMarkup {
-	return makeGameButtons(view)
+func (h *CommandHandler) gameMarkup(lang i18n.Lang, view game.PublicGameView) *telego.InlineKeyboardMarkup {
+	return makeGameButtons(lang, view)
 }

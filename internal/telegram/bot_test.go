@@ -136,7 +136,7 @@ func TestBot_RunAndShutdown(t *testing.T) {
 		UpdateID: 1,
 		Message: &telego.Message{
 			Chat: telego.Chat{ID: -10055, Type: "supergroup", Title: "UNO Group"},
-			From: &telego.User{ID: 1, FirstName: "Alice"},
+			From: &telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Alice"},
 			Text: "/newgame@unokamikaze",
 		},
 	}
@@ -189,7 +189,7 @@ func TestBot_ResetUsesRecoveryLaneAndAllowsNewGame(t *testing.T) {
 	}
 	reset := telego.Update{UpdateID: 900, Message: &telego.Message{
 		Chat: telego.Chat{ID: int64(chatID), Type: "supergroup"},
-		From: &telego.User{ID: ownerID}, Text: "/reset@unokamikaze",
+		From: &telego.User{LanguageCode: "pt-br", ID: ownerID}, Text: "/reset@unokamikaze",
 	}}
 	if !bot.submitUpdate(t.Context(), reset) {
 		t.Fatal("reset was rejected while normal queue was saturated")
@@ -218,7 +218,7 @@ func TestBot_ResetUsesRecoveryLaneAndAllowsNewGame(t *testing.T) {
 
 	create := telego.Update{UpdateID: 901, Message: &telego.Message{
 		Chat: telego.Chat{ID: int64(chatID), Type: "supergroup", Title: "Recovery"},
-		From: &telego.User{ID: ownerID}, Text: "/newgame@unokamikaze",
+		From: &telego.User{LanguageCode: "pt-br", ID: ownerID}, Text: "/newgame@unokamikaze",
 	}}
 	if !bot.submitUpdate(t.Context(), create) {
 		t.Fatal("new command was not admitted after reset")

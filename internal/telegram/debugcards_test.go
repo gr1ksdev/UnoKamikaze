@@ -3,6 +3,7 @@
 package telegram
 
 import (
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"strings"
 	"testing"
 	"time"
@@ -58,13 +59,13 @@ func TestDebugCommandDeliveryAndRejections(t *testing.T) {
 	}
 
 	// A regular member cannot discover the debug command.
-	msg := &telego.Message{Chat: telego.Chat{ID: -100, Type: "supergroup"}, From: &telego.User{ID: 22}, Text: "/dar@unokamikaze +4"}
+	msg := &telego.Message{Chat: telego.Chat{ID: -100, Type: "supergroup"}, From: &telego.User{LanguageCode: "pt-br", ID: 22}, Text: "/dar@unokamikaze +4"}
 	b.cmdHandler.HandleMessage(t.Context(), msg)
 	if len(api.SentMessages) != 1 || !strings.Contains(api.LastSentMessage(), "exige administrador") {
 		t.Fatalf("unauthorized caller: %+v", api.SentMessages)
 	}
 
-	msg.From = &telego.User{ID: 11, FirstName: "Tester"}
+	msg.From = &telego.User{LanguageCode: "pt-br", ID: 11, FirstName: "Tester"}
 	msg.MessageThreadID = 42 // Ordinary reply thread, not a forum topic.
 	// Try numeric types until a drawable copy is found, independent of shuffle.
 	give := func(target uno.PlayerID, reply bool) {
@@ -74,7 +75,7 @@ func TestDebugCommandDeliveryAndRejections(t *testing.T) {
 		}
 		msg.ReplyToMessage = nil
 		if reply {
-			msg.ReplyToMessage = &telego.Message{Chat: msg.Chat, From: &telego.User{ID: int64(target), FirstName: "Target <&>"}}
+			msg.ReplyToMessage = &telego.Message{Chat: msg.Chat, From: &telego.User{LanguageCode: "pt-br", ID: int64(target), FirstName: "Target <&>"}}
 		}
 		success := false
 		for _, color := range []string{"vermelho", "azul", "verde", "amarelo"} {
@@ -121,7 +122,7 @@ func TestDebugCommandDeliveryAndRejections(t *testing.T) {
 			t.Fatal("command advertised")
 		}
 	}
-	if strings.Contains(b.renderer.RenderHelp("testbot"), "/dar") {
+	if strings.Contains(RenderHelpLang(i18n.PT, "testbot"), "/dar") {
 		t.Fatal("debug command in help")
 	}
 }

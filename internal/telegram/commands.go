@@ -55,6 +55,7 @@ type CommandHandler struct {
 	knownUsers     groups.UserRepository
 	languages      LanguageStore
 	langCache      *sync.Map
+	seenLangs      *seenLanguages
 	observedCache  *observedUserCache
 	ensuredChats   sync.Map
 	finalize       func(context.Context, game.Outcome) func()
@@ -108,6 +109,8 @@ func NewCommandHandler(
 		tokens:        tokens,
 		botUsername:   strings.ToLower(botUsername),
 		logger:        logger,
+		langCache:     &sync.Map{},
+		seenLangs:     newSeenLanguages(),
 		statsCache:    newStatsCardCache(statsCacheLimit),
 		renderCard:    statscard.Render,
 		observedCache: newObservedUserCache(0),
@@ -118,7 +121,7 @@ func stringPtr(s string) *string {
 	return &s
 }
 
-func makeGameButtons(view game.PublicGameView) *telego.InlineKeyboardMarkup {
+func makeGameButtons(lang i18n.Lang, view game.PublicGameView) *telego.InlineKeyboardMarkup {
 	if view.GameID == "" || view.Closed || view.Phase == uno.Finished {
 		return nil
 	}
@@ -127,7 +130,7 @@ func makeGameButtons(view game.PublicGameView) *telego.InlineKeyboardMarkup {
 		// game instead of opening an empty hand.
 		return &telego.InlineKeyboardMarkup{
 			InlineKeyboard: [][]telego.InlineKeyboardButton{{
-				{Text: "▶️ Iniciar", CallbackData: "start_" + string(view.GameID)},
+				{Text: i18n.T(lang, i18n.BtnStartGame), CallbackData: "start_" + string(view.GameID)},
 			}},
 		}
 	}
@@ -135,7 +138,7 @@ func makeGameButtons(view game.PublicGameView) *telego.InlineKeyboardMarkup {
 		InlineKeyboard: [][]telego.InlineKeyboardButton{
 			{
 				{
-					Text: "🃏 Suas cartas",
+					Text: i18n.T(lang, i18n.BtnYourCards),
 					// An empty inline query keeps the chat input free of any
 					// internal identifier; the bot resolves the game itself.
 					SwitchInlineQueryCurrentChat: stringPtr(""),
@@ -145,7 +148,7 @@ func makeGameButtons(view game.PublicGameView) *telego.InlineKeyboardMarkup {
 	}
 }
 
-func makeGroupConfigButtons(config groups.Config) *telego.InlineKeyboardMarkup {
+func makeGroupConfigButtons(lang i18n.Lang, config groups.Config) *telego.InlineKeyboardMarkup {
 	legacyStyle, updatedStyle := telego.ButtonStyleDanger, telego.ButtonStyleDanger
 	if config.RankingSystem == groups.Updated {
 		updatedStyle = telego.ButtonStyleSuccess
@@ -167,29 +170,29 @@ func makeGroupConfigButtons(config groups.Config) *telego.InlineKeyboardMarkup {
 		InlineKeyboard: [][]telego.InlineKeyboardButton{
 			{
 				{
-					Text:         "Vitória",
+					Text:         i18n.T(lang, i18n.RankingVictoryName),
 					Style:        legacyStyle,
 					CallbackData: fmt.Sprintf("cfg_rank_legacy_%d", config.ChatID),
 				},
 				{
-					Text:         "Colocação",
+					Text:         i18n.T(lang, i18n.RankingPlacementName),
 					Style:        updatedStyle,
 					CallbackData: fmt.Sprintf("cfg_rank_updated_%d", config.ChatID),
 				},
 			},
 			{
 				{
-					Text:         "🔀 Herdar",
+					Text:         i18n.T(lang, i18n.BtnSwapInherit),
 					Style:        swapStyle(groups.SwapInherit),
 					CallbackData: fmt.Sprintf("cfg_swap_inherit_%d", config.ChatID),
 				},
 				{
-					Text:         "🔀 Ligada",
+					Text:         i18n.T(lang, i18n.BtnSwapOn),
 					Style:        swapStyle(groups.SwapOn),
 					CallbackData: fmt.Sprintf("cfg_swap_on_%d", config.ChatID),
 				},
 				{
-					Text:         "🔀 Desligada",
+					Text:         i18n.T(lang, i18n.BtnSwapOff),
 					Style:        swapStyle(groups.SwapOff),
 					CallbackData: fmt.Sprintf("cfg_swap_off_%d", config.ChatID),
 				},
@@ -198,7 +201,7 @@ func makeGroupConfigButtons(config groups.Config) *telego.InlineKeyboardMarkup {
 	}
 }
 
-func makeGlobalSwapButtons(globalOn bool) *telego.InlineKeyboardMarkup {
+func makeGlobalSwapButtons(lang i18n.Lang, globalOn bool) *telego.InlineKeyboardMarkup {
 	onStyle, offStyle := telego.ButtonStyleDanger, telego.ButtonStyleDanger
 	if globalOn {
 		onStyle = telego.ButtonStyleSuccess
@@ -207,8 +210,8 @@ func makeGlobalSwapButtons(globalOn bool) *telego.InlineKeyboardMarkup {
 	}
 	return &telego.InlineKeyboardMarkup{
 		InlineKeyboard: [][]telego.InlineKeyboardButton{{
-			{Text: "🔀 Ligar global", Style: onStyle, CallbackData: "gswap_on"},
-			{Text: "🔀 Desligar global", Style: offStyle, CallbackData: "gswap_off"},
+			{Text: i18n.T(lang, i18n.BtnGlobalSwapOn), Style: onStyle, CallbackData: "gswap_on"},
+			{Text: i18n.T(lang, i18n.BtnGlobalSwapOff), Style: offStyle, CallbackData: "gswap_off"},
 		}},
 	}
 }
@@ -229,12 +232,12 @@ func globalSwapHands(ctx context.Context, repo groups.GlobalRepository, logger *
 	return enabled
 }
 
-func makeGroupWelcomeButtons(chatID int64) *telego.InlineKeyboardMarkup {
+func makeGroupWelcomeButtons(lang i18n.Lang, chatID int64) *telego.InlineKeyboardMarkup {
 	return &telego.InlineKeyboardMarkup{
 		InlineKeyboard: [][]telego.InlineKeyboardButton{
 			{
 				{
-					Text:         "⚙️ Configurar",
+					Text:         i18n.T(lang, i18n.BtnConfigure),
 					CallbackData: fmt.Sprintf("cfg_open_%d", chatID),
 				},
 			},
@@ -298,19 +301,22 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 	if !ok {
 		return
 	}
+	// The actor's language drives every reply this command triggers,
+	// group messages included (see the group rule in language.go).
+	ctx = withLanguage(ctx, h.languageFor(ctx, msg.From))
 
 	// Check sender identity
 	if msg.From == nil || msg.From.IsBot {
 		return
 	}
 	if msg.SenderChat != nil {
-		h.reply(ctx, msg.Chat.ID, "⚠️ Ações devem ser executadas por um usuário identificável, não como canal ou administrador anônimo.", nil)
+		h.reply(ctx, msg.Chat.ID, i18n.T(langFrom(ctx), i18n.ErrIdentifiableUser), nil)
 		return
 	}
 
 	// A message thread can exist outside forums; only IsTopicMessage identifies a topic.
 	if msg.IsTopicMessage {
-		h.reply(ctx, msg.Chat.ID, "⚠️ Tópicos de fórum ainda não são suportados. Crie e jogue a partida no chat geral do grupo.", nil)
+		h.reply(ctx, msg.Chat.ID, i18n.T(langFrom(ctx), i18n.ErrForumTopic), nil)
 		return
 	}
 
@@ -331,17 +337,17 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 		}
 		switch id {
 		case cmdHelp:
-			h.handleHelp(ctx, msg.Chat.ID, h.languageFor(ctx, msg.From))
+			h.handleHelp(ctx, msg.Chat.ID, langFrom(ctx))
 		case cmdRanking:
-			h.handlePrivateRanking(ctx, msg.Chat.ID, int64(actorID), h.languageFor(ctx, msg.From))
+			h.handlePrivateRanking(ctx, msg.Chat.ID, int64(actorID), langFrom(ctx))
 		case cmdStats:
-			h.handleStats(ctx, msg.Chat.ID, 0, actorID, "", msg.From.FirstName, h.languageFor(ctx, msg.From))
+			h.handleStats(ctx, msg.Chat.ID, 0, actorID, "", msg.From.FirstName, langFrom(ctx))
 		case cmdX1Hist:
 			h.handleX1History(ctx, msg.Chat.ID, int64(actorID), observedName(*msg.From))
 		case cmdSwap:
 			h.handleSwapGlobal(ctx, msg, fields)
 		default:
-			h.reply(ctx, msg.Chat.ID, i18n.T(h.languageFor(ctx, msg.From), i18n.GroupOnlyWarning, commandName(cmdHelp)), nil)
+			h.reply(ctx, msg.Chat.ID, i18n.T(langFrom(ctx), i18n.GroupOnlyWarning, commandName(cmdHelp)), nil)
 		}
 		return
 	}
@@ -362,7 +368,7 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 	// /start true is the Telegram deep link used when the bot is added to a
 	// group. It is protocol traffic, not a user command, so it is universal.
 	if cmdName == "start" && len(fields) > 1 && fields[1] == "true" {
-		h.reply(ctx, int64(msg.Chat.ID), fmt.Sprintf("👋 <b>UnoKamikaze adicionado!</b>\n\nUse %s para criar uma partida ou %s para conhecer os comandos.",
+		h.reply(ctx, int64(msg.Chat.ID), i18n.T(langFrom(ctx), i18n.BotAdded,
 			commandName(cmdNew), commandName(cmdHelp)), nil)
 		return
 	}
@@ -382,9 +388,9 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 
 	switch id {
 	case cmdRanking:
-		h.handleRanking(ctx, msg.Chat.ID, h.languageFor(ctx, msg.From))
+		h.handleRanking(ctx, msg.Chat.ID, langFrom(ctx))
 	case cmdStats:
-		h.handleStats(ctx, msg.Chat.ID, chatID, actorID, msg.Chat.Title, msg.From.FirstName, h.languageFor(ctx, msg.From))
+		h.handleStats(ctx, msg.Chat.ID, chatID, actorID, msg.Chat.Title, msg.From.FirstName, langFrom(ctx))
 	case cmdNew:
 		h.handleNovoObserved(ctx, actorID, chatID, msg.Chat.Title, msg.From)
 	case cmdX1New:
@@ -414,7 +420,7 @@ func (h *CommandHandler) HandleMessage(ctx context.Context, msg *telego.Message)
 	case cmdImportRanking:
 		h.handleImportRanking(ctx, msg)
 	case cmdHelp:
-		h.handleHelp(ctx, int64(msg.Chat.ID), h.languageFor(ctx, msg.From))
+		h.handleHelp(ctx, int64(msg.Chat.ID), langFrom(ctx))
 	}
 }
 

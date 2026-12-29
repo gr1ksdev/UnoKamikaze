@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/mymmrac/telego"
 	"time"
@@ -16,11 +17,11 @@ func (h *CommandHandler) handleX1New(ctx context.Context, msg *telego.Message, a
 	}
 	games, err := h.service.FindPlayerGames(ctx, game.Actor{PlayerID: actorID})
 	if err != nil {
-		h.reply(ctx, msg.Chat.ID, "❌ Não foi possível verificar seus duelos. Tente novamente.", nil)
+		h.reply(ctx, msg.Chat.ID, i18n.T(langFrom(ctx), i18n.ErrX1Check), nil)
 		return
 	}
 	if len(games) > 0 {
-		h.reply(ctx, msg.Chat.ID, "⚠️ Você já tem uma partida em andamento. Encerre-a antes de abrir um duelo.", nil)
+		h.reply(ctx, msg.Chat.ID, i18n.T(langFrom(ctx), i18n.ErrAlreadyInGameDuel), nil)
 		return
 	}
 	config := groups.Defaults(int64(chatID))
@@ -43,16 +44,16 @@ func (h *CommandHandler) handleX1New(ctx context.Context, msg *telego.Message, a
 	outcome, err := h.service.Create(ctx, actor, req)
 	if err != nil {
 		if errors.Is(err, game.ErrChatOccupied) {
-			h.reply(ctx, msg.Chat.ID, "⚠️ Já existe uma partida aberta neste grupo. Use /state para ver.", nil)
+			h.reply(ctx, msg.Chat.ID, i18n.T(langFrom(ctx), i18n.ErrGameOpenGroup), nil)
 		} else {
-			h.reply(ctx, msg.Chat.ID, "❌ Não foi possível abrir o duelo. Tente novamente.", nil)
+			h.reply(ctx, msg.Chat.ID, i18n.T(langFrom(ctx), i18n.ErrOpenDuel), nil)
 		}
 		return
 	}
 	id := outcome.View.GameID
 	// The lobby starts empty: both duelists enter by pressing "Entrar".
 	view := outcome.View
-	text, markup := renderX1Challenge(view)
+	text, markup := renderX1Challenge(langFrom(ctx), view)
 	sendCtx, cancel := context.WithTimeout(ctx, x1SendTimeout)
 	sent, err := h.bot.SendMessage(sendCtx, &telego.SendMessageParams{
 		ChatID:          telego.ChatID{ID: msg.Chat.ID},
@@ -96,7 +97,7 @@ func (h *CommandHandler) expireX1(id uno.GameID, creatorID uno.PlayerID, chatID 
 	}
 	h.tokens.InvalidateGame(id)
 	h.x1Tracker.Delete(id)
-	text := renderX1Expired()
+	text := renderX1Expired(h.languageForID(ctx, int64(creatorID)))
 	if messageID > 0 {
 		editX1Message(ctx, h.bot, int64(chatID), messageID, text)
 	}
@@ -106,15 +107,15 @@ func (h *CommandHandler) expireX1(id uno.GameID, creatorID uno.PlayerID, chatID 
 // message, independent of the group where each duel happened.
 func (h *CommandHandler) handleX1History(ctx context.Context, chatID int64, userID int64, name string) {
 	if h.x1Repo == nil {
-		h.reply(ctx, chatID, "❌ Histórico de duelos não disponível no momento.", nil)
+		h.reply(ctx, chatID, i18n.T(langFrom(ctx), i18n.X1HistoryUnavailable), nil)
 		return
 	}
 	opponents, err := h.x1Repo.ListOpponents(ctx, userID)
 	if err != nil {
-		h.reply(ctx, chatID, "⚠️ Não foi possível consultar seu histórico de duelos. Tente novamente.", nil)
+		h.reply(ctx, chatID, i18n.T(langFrom(ctx), i18n.ErrX1History), nil)
 		return
 	}
-	if err := sendX1Rich(ctx, h.bot, chatID, renderX1HistoryRich(name, opponents), renderX1History(name, opponents), replyParameters(ctx)); err != nil {
+	if err := sendX1Rich(ctx, h.bot, chatID, renderX1HistoryRich(langFrom(ctx), name, opponents), renderX1History(langFrom(ctx), name, opponents), replyParameters(ctx)); err != nil {
 		h.logger.WarnContext(ctx, "failed to send duel history", "user_id", userID, "error", err)
 	}
 }

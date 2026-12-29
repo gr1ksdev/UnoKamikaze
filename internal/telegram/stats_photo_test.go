@@ -381,7 +381,7 @@ func TestStatsIsRoutedToReadQueue(t *testing.T) {
 
 	b.processUpdate(t.Context(), telego.Update{Message: &telego.Message{
 		Chat: telego.Chat{ID: -777, Type: "supergroup", Title: "Grupo"},
-		From: &telego.User{ID: 42, FirstName: "Ana", Username: "ana"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 42, FirstName: "Ana", Username: "ana"},
 		Text: "/stats@unokamikaze",
 	}})
 	select {

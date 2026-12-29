@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +21,7 @@ func TestRoomLockCommands(t *testing.T) {
 	h := NewCommandHandler(api, svc, r, NewTokenStore(100, 10, time.Now, nil), "unokamikaze", nil)
 	send := func(id int64, command string, want string) {
 		t.Helper()
-		h.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: -10, Type: "supergroup"}, From: &telego.User{ID: id, FirstName: "Player"}, Text: command + "@unokamikaze"})
+		h.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: -10, Type: "supergroup"}, From: &telego.User{LanguageCode: "pt-br", ID: id, FirstName: "Player"}, Text: command + "@unokamikaze"})
 		if !strings.Contains(api.LastSentMessage(), want) {
 			t.Fatalf("%s: %s, want %s", command, api.LastSentMessage(), want)
 		}
@@ -52,7 +53,7 @@ func TestRoomLockCommands(t *testing.T) {
 	send(99, "/newgame", "Lobby iniciado!")
 	send(4, "/join", "Você entrou na partida")
 	for _, text := range []string{"/close", "Impede novos jogadores de entrar", "/open", "Permite novas entradas"} {
-		if !strings.Contains(r.RenderHelp("unokamikaze"), text) {
+		if !strings.Contains(RenderHelpLang(i18n.PT, "unokamikaze"), text) {
 			t.Fatal("help missing", text)
 		}
 	}

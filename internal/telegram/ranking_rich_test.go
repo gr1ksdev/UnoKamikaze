@@ -255,6 +255,7 @@ func TestGroupRankingRichFailureFallsBackToText(t *testing.T) {
 func TestPostGameRankingIsSameRichTable(t *testing.T) {
 	api := newMockBotAPI()
 	b := groupRankingBot(api)
+	seedSeenLanguage(b, i18n.PT, 1, 2)
 	result := ranking.Result{
 		ChatID:        -100,
 		RankingSystem: groups.Updated,

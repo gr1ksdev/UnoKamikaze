@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"errors"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"strings"
 	"testing"
 	"time"
@@ -109,7 +110,7 @@ func TestRenderPoints_ExplainsDeparture(t *testing.T) {
 			{UserID: 2, DisplayName: "Leaver", Position: 0, FinalStatus: "left", Score: 0},
 		},
 	}
-	text := renderPoints(result)
+	text := renderPoints(i18n.PT, result)
 	for _, want := range []string{"Motivo: desistência de jogadores.", "🥇 Winner · +10,00 pts", "Leaver · fora do ranking"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in:\n%s", want, text)
@@ -133,7 +134,7 @@ func TestRenderPoints_FormattingAndEscaping(t *testing.T) {
 		},
 	}
 
-	text := renderPoints(legacyResult)
+	text := renderPoints(i18n.PT, legacyResult)
 	expectedLines := []string{
 		"🏁 Partida encerrada",
 		"",
@@ -161,7 +162,7 @@ func TestRenderPoints_FormattingAndEscaping(t *testing.T) {
 		},
 	}
 
-	textUpdated := renderPoints(updatedResult)
+	textUpdated := renderPoints(i18n.PT, updatedResult)
 	expectedUpdatedLines := []string{
 		"🏁 Partida encerrada",
 		"",
@@ -180,6 +181,7 @@ func TestFinalizeOutcome_NotificationOrder(t *testing.T) {
 	svc, _ := game.NewService(game.WithHistoryLimit(0))
 	api := newMockBotAPI()
 	b := New(api, svc, nil, nil, 0, nil)
+	seedSeenLanguage(b, i18n.PT, 1, 2)
 
 	ctx := t.Context()
 	actor := game.Actor{ChatID: 42, PlayerID: 1}
@@ -235,8 +237,9 @@ func TestFinalizeOutcome_UnscoredOrAlreadyPersisted(t *testing.T) {
 		svc, _ := game.NewService(game.WithHistoryLimit(0))
 		api := newMockBotAPI()
 		b := New(api, svc, nil, nil, 0, nil)
+		seedSeenLanguage(b, i18n.PT, 1, 2)
 
-		ctx := t.Context()
+		ctx := withLanguage(t.Context(), i18n.PT)
 		actor := game.Actor{ChatID: 42, PlayerID: 1}
 		out, _ := svc.Create(ctx, actor, game.CreateRequest{Rules: uno.BotRules()})
 		gameID := out.View.GameID
@@ -272,6 +275,7 @@ func TestFinalizeOutcome_UnscoredOrAlreadyPersisted(t *testing.T) {
 		svc, _ := game.NewService(game.WithHistoryLimit(0))
 		api := newMockBotAPI()
 		b := New(api, svc, nil, nil, 0, nil)
+		seedSeenLanguage(b, i18n.PT, 1, 2)
 
 		ctx := t.Context()
 		actor := game.Actor{ChatID: 42, PlayerID: 1}
@@ -307,6 +311,7 @@ func TestRetryPendingResults_NotifiesOnNewCommit(t *testing.T) {
 	svc, _ := game.NewService(game.WithHistoryLimit(0))
 	api := newMockBotAPI()
 	b := New(api, svc, nil, nil, 0, nil)
+	seedSeenLanguage(b, i18n.PT, 1, 2)
 
 	out := closureOutcome(t, svc)
 	repo := &resultRepo{err: errors.New("db temporarily unavailable")}

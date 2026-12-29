@@ -20,7 +20,7 @@ func TestBotClearsStalePerChatCommandMenuOnce(t *testing.T) {
 	update := telego.Update{UpdateID: 1, Message: &telego.Message{
 		MessageID: 1,
 		Chat:      telego.Chat{ID: -100, Type: "supergroup"},
-		From:      &telego.User{ID: 42, FirstName: "Ana"},
+		From:      &telego.User{LanguageCode: "pt-br", ID: 42, FirstName: "Ana"},
 		Text:      "hello",
 	}}
 	if !bot.processUpdate(t.Context(), update) {
@@ -51,13 +51,13 @@ func TestBotClearsPerChatMenuForCallbackAndMyChatMember(t *testing.T) {
 	defer bot.dispatcher.Stop(time.Second)
 
 	bot.processUpdate(t.Context(), telego.Update{UpdateID: 1, CallbackQuery: &telego.CallbackQuery{
-		ID: "cb", From: telego.User{ID: 42},
+		ID: "cb", From: telego.User{LanguageCode: "pt-br", ID: 42},
 		Message: &telego.Message{MessageID: 7, Chat: telego.Chat{ID: -200, Type: "supergroup"}},
 		Data:    "x1enter_dummy",
 	}})
 	bot.processUpdate(t.Context(), telego.Update{UpdateID: 2, MyChatMember: &telego.ChatMemberUpdated{
 		Chat: telego.Chat{ID: -300, Type: "supergroup"},
-		From: telego.User{ID: 42},
+		From: telego.User{LanguageCode: "pt-br", ID: 42},
 	}})
 
 	if len(api.DeletedCommandScopes) != 2 {

@@ -68,19 +68,19 @@ func TestGroupAcceptsOnlyEnglishCommands(t *testing.T) {
 	svc, _ := game.NewService()
 	h := NewCommandHandler(api, svc, NewRenderer(NewUserCache(100)), NewTokenStore(100, 10, time.Now, nil), "unokamikaze", nil)
 	chat := telego.Chat{ID: -55, Type: "supergroup"}
-	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 1, FirstName: "Owner"}, Text: "/newgame@unokamikaze"})
+	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Owner"}, Text: "/newgame@unokamikaze"})
 	summary, err := svc.FindChatGame(t.Context(), -55)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 2, FirstName: "PT"}, Text: "/entrar@unokamikaze"})
+	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{LanguageCode: "pt-br", ID: 2, FirstName: "PT"}, Text: "/entrar@unokamikaze"})
 	view, _ := svc.PublicView(t.Context(), summary.GameID)
 	if len(view.Players) != 0 {
 		t.Fatal("Portuguese command was accepted")
 	}
 
-	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{ID: 2, FirstName: "EN"}, Text: "/join@unokamikaze"})
+	h.HandleMessage(t.Context(), &telego.Message{Chat: chat, From: &telego.User{LanguageCode: "pt-br", ID: 2, FirstName: "EN"}, Text: "/join@unokamikaze"})
 	view, _ = svc.PublicView(t.Context(), summary.GameID)
 	if len(view.Players) != 1 || view.Players[0].ID != 2 {
 		t.Fatal("English command was refused")
@@ -88,7 +88,7 @@ func TestGroupAcceptsOnlyEnglishCommands(t *testing.T) {
 }
 
 func TestHelpUsesEnglishCommandsAndPortugueseText(t *testing.T) {
-	help := NewRenderer(nil).RenderHelp("ExampleBot")
+	help := RenderHelpLang(i18n.PT, "ExampleBot")
 	for _, want := range []string{"/help", "/newgame", "/settings", "Comandos", "Em grupos"} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("help missing %s", want)

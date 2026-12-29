@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/gr1ksdev/UnoKamikaze/assets"
+	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
+	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/mymmrac/telego"
 )
 
@@ -28,13 +30,70 @@ type LanguageStore interface {
 	SetUserLanguage(ctx context.Context, userID int64, language string) error
 }
 
+// seenLanguages remembers the last Telegram language_code detected
+// per user, bounded like the name cache so a long-lived bot does not
+// grow it forever. It is memory only, never persisted.
+type seenLanguages struct {
+	mu    sync.Mutex
+	langs map[int64]i18n.Lang
+	order []int64
+	limit int
+}
+
+func newSeenLanguages() *seenLanguages {
+	return &seenLanguages{langs: make(map[int64]i18n.Lang), limit: 10000}
+}
+
+func (s *seenLanguages) Store(userID int64, lang i18n.Lang) {
+	if s == nil || userID <= 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.langs[userID]; !exists {
+		if len(s.langs) >= s.limit && len(s.order) > 0 {
+			oldest := s.order[0]
+			s.order = s.order[1:]
+			delete(s.langs, oldest)
+		}
+		s.order = append(s.order, userID)
+	}
+	s.langs[userID] = lang
+}
+
+func (s *seenLanguages) Load(userID int64) (i18n.Lang, bool) {
+	if s == nil {
+		return i18n.Default, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	lang, ok := s.langs[userID]
+	return lang, ok
+}
+
+// Group language rule (phase B, 2026-12-29): a group gets one message
+// for everyone, so it follows whoever triggered it — the player who
+// played, joined, started, configured. System messages with no actor
+// (auto-skip, swap-window expiry, end-of-game points and ranking, duel
+// expiry) follow the player who must act next, or the winner when the
+// game is over. The inline hand is individual and always follows its
+// own player. Everywhere the saved manual choice wins; without one,
+// the current Telegram language_code decides, English by default.
+//
 // resolveLanguage picks the language for one user: the saved manual
 // choice wins, otherwise the Telegram language_code decides, with
 // English as default. Only saved choices are cached; detection is cheap
 // and always fresh, so an app-language change takes effect at once.
-func resolveLanguage(ctx context.Context, store LanguageStore, cache *sync.Map, logger *slog.Logger, user *telego.User) i18n.Lang {
+// The last detected language is remembered in seen (never persisted),
+// so a later system message can follow a player who is not the actor
+// of the current update; after a restart that memory is empty and the
+// saved choice or English decides until the player interacts again.
+func resolveLanguage(ctx context.Context, store LanguageStore, cache *sync.Map, seen *seenLanguages, logger *slog.Logger, user *telego.User) i18n.Lang {
 	if user == nil {
 		return i18n.Default
+	}
+	if seen != nil && user.ID > 0 && strings.TrimSpace(user.LanguageCode) != "" {
+		seen.Store(user.ID, i18n.Detect(user.LanguageCode))
 	}
 	if cache != nil {
 		if cached, ok := cache.Load(user.ID); ok {
@@ -62,11 +121,89 @@ func resolveLanguage(ctx context.Context, store LanguageStore, cache *sync.Map, 
 }
 
 func (h *CommandHandler) languageFor(ctx context.Context, user *telego.User) i18n.Lang {
-	return resolveLanguage(ctx, h.languages, h.langCache, h.logger, user)
+	return resolveLanguage(ctx, h.languages, h.langCache, h.seenLangs, h.logger, user)
 }
 
 func (h *CallbackHandler) languageFor(ctx context.Context, user *telego.User) i18n.Lang {
-	return resolveLanguage(ctx, h.languages, h.langCache, h.logger, user)
+	return resolveLanguage(ctx, h.languages, h.langCache, h.seenLangs, h.logger, user)
+}
+
+func (h *InlineHandler) languageFor(ctx context.Context, user *telego.User) i18n.Lang {
+	return resolveLanguage(ctx, h.languages, h.langCache, h.seenLangs, h.logger, user)
+}
+
+// resolveLanguageByID picks the language for a player who is not the
+// actor of the current update (system messages): saved manual choice
+// first, then the last language_code seen from them, English default.
+func resolveLanguageByID(ctx context.Context, store LanguageStore, cache *sync.Map, seen *seenLanguages, logger *slog.Logger, userID int64) i18n.Lang {
+	if userID <= 0 {
+		return i18n.Default
+	}
+	if cache != nil {
+		if cached, ok := cache.Load(userID); ok {
+			if lang, ok := cached.(i18n.Lang); ok {
+				return lang
+			}
+		}
+	}
+	if store != nil {
+		code, found, err := store.UserLanguage(ctx, userID)
+		if err != nil {
+			if logger != nil {
+				logger.WarnContext(ctx, "failed to load user language; using last seen instead", "user_id", userID, "error", err.Error())
+			}
+		} else if found {
+			if lang, ok := i18n.Parse(code); ok {
+				if cache != nil {
+					cache.Store(userID, lang)
+				}
+				return lang
+			}
+		}
+	}
+	if lang, ok := seen.Load(userID); ok {
+		return lang
+	}
+	return i18n.Default
+}
+
+func (h *CommandHandler) languageForID(ctx context.Context, userID int64) i18n.Lang {
+	return resolveLanguageByID(ctx, h.languages, h.langCache, h.seenLangs, h.logger, userID)
+}
+
+func (b *Bot) languageForID(ctx context.Context, userID int64) i18n.Lang {
+	return resolveLanguageByID(ctx, b.languages, b.langCache, b.seenLangs, b.logger, userID)
+}
+
+// The actor's language travels in the context from the entry point
+// (message, callback, inline query, chosen result) to every reply it
+// triggers, so handlers never re-resolve or guess. System messages
+// put the next player's (or winner's) language in the context instead.
+type languageCtxKey struct{}
+
+func withLanguage(ctx context.Context, lang i18n.Lang) context.Context {
+	return context.WithValue(ctx, languageCtxKey{}, lang)
+}
+
+func langFrom(ctx context.Context) i18n.Lang {
+	if lang, ok := ctx.Value(languageCtxKey{}).(i18n.Lang); ok && lang != "" {
+		return lang
+	}
+	return i18n.Default
+}
+
+// responsiblePlayer is whose decision a view is waiting on, or 0.
+func responsiblePlayer(view game.PublicGameView) uno.PlayerID {
+	switch view.Phase {
+	case uno.ChoosingColor:
+		return view.ColorChooserID
+	case uno.ChoosingPlayer:
+		return view.PlayerChooserID
+	case uno.BlockingSwap:
+		return view.BlockTargetID
+	default:
+		return view.CurrentTurn
+	}
 }
 
 // makeStartButtons is the private /start keyboard: add to a group, how to
@@ -214,19 +351,21 @@ var groupCommandOrder = []commandID{
 
 // renderCommandsRich is the command list panel as a rich message, one
 // command per line, group and private separated as in the sketch.
+// Commands stay plain text, never <code>: Telegram only makes a
+// /command tappable outside code blocks (Gabriel, 2026-12-29).
 func renderCommandsRich(lang i18n.Lang, botUsername string) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "<h2>%s</h2>", html.EscapeString(i18n.T(lang, i18n.CommandsTitle)))
 	fmt.Fprintf(&sb, "<h3>%s</h3><ul>", html.EscapeString(i18n.T(lang, i18n.CommandsGroupTitle)))
 	for _, id := range groupCommandOrder {
-		fmt.Fprintf(&sb, "<li><code>%s</code> — %s</li>",
+		fmt.Fprintf(&sb, "<li>%s — %s</li>",
 			commandName(id), html.EscapeString(commandDescription(lang, id)))
 	}
 	sb.WriteString("</ul>")
 	fmt.Fprintf(&sb, "<h3>%s</h3><ul>", html.EscapeString(i18n.T(lang, i18n.CommandsPrivateTitle)))
-	fmt.Fprintf(&sb, "<li><code>/start</code> — %s</li>", html.EscapeString(i18n.T(lang, i18n.DescStartPrivate)))
+	fmt.Fprintf(&sb, "<li>/start — %s</li>", html.EscapeString(i18n.T(lang, i18n.DescStartPrivate)))
 	for _, id := range []commandID{cmdRanking, cmdStats, cmdX1Hist, cmdHelp} {
-		fmt.Fprintf(&sb, "<li><code>%s</code> — %s</li>",
+		fmt.Fprintf(&sb, "<li>%s — %s</li>",
 			commandName(id), html.EscapeString(commandDescription(lang, id)))
 	}
 	sb.WriteString("</ul>")
@@ -259,6 +398,8 @@ func renderCommands(lang i18n.Lang, botUsername string) string {
 
 // renderHelpRich is /help as a rich message with collapsible sections:
 // the old plain help was one long wall of text (Gabriel, 2026-12-29).
+// Commands inside the folded section stay plain text (no <code>) so
+// Telegram keeps them tappable.
 // Commands, how to play, special cards, house rules and ranking each
 // fold away until tapped, in the user's language.
 func renderHelpRich(lang i18n.Lang, botUsername string) string {
@@ -276,14 +417,14 @@ func renderHelpRich(lang i18n.Lang, botUsername string) string {
 	var commands strings.Builder
 	fmt.Fprintf(&commands, "<h3>%s</h3><ul>", html.EscapeString(i18n.T(lang, i18n.CommandsGroupTitle)))
 	for _, id := range groupCommandOrder {
-		fmt.Fprintf(&commands, "<li><code>%s</code> — %s</li>",
+		fmt.Fprintf(&commands, "<li>%s — %s</li>",
 			commandName(id), html.EscapeString(commandDescription(lang, id)))
 	}
 	commands.WriteString("</ul>")
 	fmt.Fprintf(&commands, "<h3>%s</h3><ul>", html.EscapeString(i18n.T(lang, i18n.CommandsPrivateTitle)))
-	fmt.Fprintf(&commands, "<li><code>/start</code> — %s</li>", html.EscapeString(i18n.T(lang, i18n.DescStartPrivate)))
+	fmt.Fprintf(&commands, "<li>/start — %s</li>", html.EscapeString(i18n.T(lang, i18n.DescStartPrivate)))
 	for _, id := range []commandID{cmdRanking, cmdStats, cmdX1Hist, cmdHelp} {
-		fmt.Fprintf(&commands, "<li><code>%s</code> — %s</li>",
+		fmt.Fprintf(&commands, "<li>%s — %s</li>",
 			commandName(id), html.EscapeString(commandDescription(lang, id)))
 	}
 	commands.WriteString("</ul>")
@@ -519,7 +660,7 @@ func (h *CallbackHandler) handleMenuCallback(ctx context.Context, cq *telego.Cal
 		answer()
 		return
 	}
-	lang := h.languageFor(ctx, &cq.From)
+	lang := langFrom(ctx)
 	answer()
 	switch action {
 	case "howto":
