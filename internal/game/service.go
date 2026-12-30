@@ -224,6 +224,10 @@ func (s *Service) Apply(ctx context.Context, actor Actor, id uno.GameID, action 
 	if err != nil {
 		return Outcome{}, err
 	}
+	if action.Type == uno.StartGame && before.Phase == uno.Lobby {
+		// TEMPORARY DIAGNOSTIC (2026-12-29): see deal_diagnostic.go.
+		logInitialDealDiagnostic(ctx, entry, actor.PlayerID, entry.engine.Snapshot())
+	}
 	if action.Type == uno.PenaltySkip {
 		s.manager.recordSkip(entry, before.CurrentPlayerID)
 		outcome := s.manager.publish(entry, before, entry.engine.Snapshot(), result)
