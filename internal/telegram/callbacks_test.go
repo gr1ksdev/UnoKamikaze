@@ -36,6 +36,7 @@ func TestCallbackHandler_RefreshAndStatus(t *testing.T) {
 	}
 
 	cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
+		From:    telego.User{LanguageCode: "pt-br", ID: 42},
 		ID:      "cq_1",
 		Data:    "view_" + string(gameID),
 		Message: msg,

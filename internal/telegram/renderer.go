@@ -9,7 +9,7 @@ import (
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
-	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 )
 
@@ -31,16 +31,16 @@ func NewUserCache(limit int) *UserCache {
 	}
 }
 
-func (c *UserCache) Put(id uno.PlayerID, firstName, username string) {
+// Put caches only the display name. The username is accepted for call-site
+// compatibility but never shown: narrator lines leaked "Nome (@username)"
+// (Gabriel, 2026-12-29), and mentions already link via tg://user?id=.
+func (c *UserCache) Put(id uno.PlayerID, firstName, _ string) {
 	if id <= 0 {
 		return
 	}
 	name := strings.TrimSpace(firstName)
 	if name == "" {
-		name = fmt.Sprintf("Jogador %d", id)
-	}
-	if username != "" {
-		name = fmt.Sprintf("%s (@%s)", name, username)
+		return
 	}
 
 	c.mu.Lock()
@@ -57,19 +57,27 @@ func (c *UserCache) Put(id uno.PlayerID, firstName, username string) {
 	c.users[id] = name
 }
 
+// GetRawName is the cached display name, or the English fallback.
+// Surfaces with a language use GetRawNameLang so the fallback follows
+// the reader instead of staying Portuguese.
 func (c *UserCache) GetRawName(id uno.PlayerID) string {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if name, ok := c.users[id]; ok {
-		return name
-	}
-	return fmt.Sprintf("Jogador %d", id)
+	return c.GetRawNameLang(i18n.Default, id)
 }
 
-// CardRepr returns a human-friendly string for a card, e.g. "❤️ 7" or "🌈+4 Coringa".
-func CardRepr(c uno.Card) string {
+func (c *UserCache) GetRawNameLang(lang i18n.Lang, id uno.PlayerID) string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if name, ok := c.users[id]; ok && name != "" {
+		return name
+	}
+	return i18n.T(lang, i18n.PlayerFallback, int64(id))
+}
+
+// CardRepr returns a human-friendly string for a card in lang, e.g.
+// "❤️ 7" or the localized wild draw four name.
+func CardRepr(lang i18n.Lang, c uno.Card) string {
 	colorIcon := ColorIcon(c.Color)
-	rankName := RankName(c.Rank)
+	rankName := RankName(lang, c.Rank)
 
 	if c.Rank >= uno.Wild {
 		return rankName
@@ -92,22 +100,22 @@ func ColorIcon(color uno.Color) string {
 	}
 }
 
-func ColorNamePT(color uno.Color) string {
+func ColorName(lang i18n.Lang, color uno.Color) string {
 	switch color {
 	case uno.Red:
-		return "Vermelho"
+		return i18n.T(lang, i18n.ColorRed)
 	case uno.Blue:
-		return "Azul"
+		return i18n.T(lang, i18n.ColorBlue)
 	case uno.Green:
-		return "Verde"
+		return i18n.T(lang, i18n.ColorGreen)
 	case uno.Yellow:
-		return "Amarelo"
+		return i18n.T(lang, i18n.ColorYellow)
 	default:
-		return "Nenhuma"
+		return i18n.T(lang, i18n.ColorNone)
 	}
 }
 
-func RankName(rank uno.Rank) string {
+func RankName(lang i18n.Lang, rank uno.Rank) string {
 	switch rank {
 	case uno.Zero:
 		return "0"
@@ -130,17 +138,17 @@ func RankName(rank uno.Rank) string {
 	case uno.Nine:
 		return "9"
 	case uno.DrawTwo:
-		return "+2 (Comprar 2)"
+		return i18n.T(lang, i18n.RankDrawTwo)
 	case uno.Reverse:
-		return "🔄 Inverter"
+		return i18n.T(lang, i18n.RankReverse)
 	case uno.Skip:
-		return "🚫 Pular"
+		return i18n.T(lang, i18n.RankSkip)
 	case uno.SwapHands:
-		return "🔀 Trocar cartas"
+		return i18n.T(lang, i18n.RankSwap)
 	case uno.Wild:
-		return "🌈 Coringa"
+		return i18n.T(lang, i18n.RankWild)
 	case uno.WildDrawFour:
-		return "🌈+4 Coringa Comprar 4"
+		return i18n.T(lang, i18n.RankWildDrawFour)
 	default:
 		return "?"
 	}
@@ -163,8 +171,16 @@ func (r *Renderer) SetBotID(id int64) { r.botID.Store(id) }
 
 // PlayerLink keeps the displayed identity separate from the mention target.
 // Events and confirmations must use the resulting view, not the previous turn.
-func (r *Renderer) PlayerLink(id uno.PlayerID, view game.PublicGameView) string {
-	name := html.EscapeString(r.userCache.GetRawName(id))
+func (r *Renderer) PlayerLink(lang i18n.Lang, id uno.PlayerID, view game.PublicGameView) string {
+	name := html.EscapeString(r.userCache.GetRawNameLang(lang, id))
+	// Whoever went out first keeps their name bold until the match ends,
+	// wherever the bot names them (Gabriel, 2026-12-29).
+	for _, pl := range view.Placements {
+		if pl.Position == 1 && pl.PlayerID == id {
+			name = "<b>" + name + "</b>"
+			break
+		}
+	}
 	target := r.botID.Load()
 	if target <= 0 {
 		return name
@@ -193,36 +209,18 @@ func (r *Renderer) PlayerLink(id uno.PlayerID, view game.PublicGameView) string 
 }
 
 // RenderLobby returns formatted text for a newly created or joined lobby.
-// The 👑 marks the owner in the player list; any joined player may start.
-func (r *Renderer) RenderLobby(view game.PublicGameView) string {
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("🎮 <b>Partida de UNO</b> · %d/10 jogadores\n\n", len(view.Players)))
-
-	if len(view.Players) == 0 {
-		sb.WriteString("<i>Nenhum jogador inscrito ainda.</i>\n")
-	} else {
-		for i, p := range view.Players {
-			sb.WriteString(fmt.Sprintf("%d. %s", i+1, r.PlayerLink(p.ID, view)))
-			if p.ID == view.OwnerID {
-				sb.WriteString(" 👑")
-			}
-			sb.WriteString("\n")
-		}
-	}
-
-	sb.WriteString("\n")
+// It names no players and shows no owner; any joined player may start.
+func (r *Renderer) RenderLobby(lang i18n.Lang, view game.PublicGameView) string {
 	switch {
 	case view.Locked && len(view.Players) >= 2:
-		sb.WriteString(fmt.Sprintf("🔒 Partida trancada · %s pra iniciar", commandName(cmdStart)))
+		return i18n.T(lang, i18n.LobbyLockedStart, commandName(cmdStart))
 	case view.Locked:
-		sb.WriteString("🔒 Partida trancada · mínimo de 2 jogadores pra iniciar")
+		return i18n.T(lang, i18n.LobbyLockedNeedTwo, commandName(cmdStart))
 	case len(view.Players) >= 2:
-		sb.WriteString(fmt.Sprintf("%s pra entrar · %s pra iniciar", commandName(cmdJoin), commandName(cmdStart)))
+		return i18n.T(lang, i18n.LobbyOpen, commandName(cmdJoin), commandName(cmdStart))
 	default:
-		sb.WriteString(fmt.Sprintf("%s pra entrar · mínimo de 2 jogadores pra iniciar", commandName(cmdJoin)))
+		return i18n.T(lang, i18n.LobbyOpenNeedTwo, commandName(cmdJoin), commandName(cmdStart))
 	}
-
-	return sb.String()
 }
 
 func placementLabel(position int) string {
@@ -238,10 +236,10 @@ func placementLabel(position int) string {
 	}
 }
 
-func (r *Renderer) renderPlacements(view game.PublicGameView) string {
+func (r *Renderer) renderPlacements(lang i18n.Lang, view game.PublicGameView) string {
 	lines := make([]string, 0, len(view.Placements))
 	for _, pl := range view.Placements {
-		lines = append(lines, fmt.Sprintf("%s %s", placementLabel(pl.Position), r.PlayerLink(pl.PlayerID, view)))
+		lines = append(lines, fmt.Sprintf("%s %s", placementLabel(pl.Position), r.PlayerLink(lang, pl.PlayerID, view)))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -249,61 +247,61 @@ func (r *Renderer) renderPlacements(view game.PublicGameView) string {
 // RenderPublicState displays the next decision and the actual turn sequence,
 // starting at the current player and walking in the engine's direction.
 // renderClosedState renders the final summary of a finished game.
-func (r *Renderer) renderClosedState(view game.PublicGameView) string {
+func (r *Renderer) renderClosedState(lang i18n.Lang, view game.PublicGameView) string {
 	var sb strings.Builder
-	sb.WriteString("🏆 <b>Partida encerrada</b>")
+	sb.WriteString(i18n.T(lang, i18n.GameEnded))
 	switch view.CloseReason {
 	case game.Cancelled:
-		sb.WriteString("\nCancelada pelo responsável.")
+		sb.WriteString("\n" + i18n.T(lang, i18n.ClosedCancelled))
 	case game.Departure:
-		sb.WriteString("\nEncerrada após desistência de jogadores.")
+		sb.WriteString("\n" + i18n.T(lang, i18n.ClosedDeparture))
 	}
 	if len(view.Placements) > 0 {
-		sb.WriteString("\n\n" + r.renderPlacements(view))
+		sb.WriteString("\n\n" + r.renderPlacements(lang, view))
 	}
 	return sb.String()
 }
 
 // RenderPublicState renders the detailed public state. It is requested on
 // demand; the running flow only announces the action and the next turn.
-func (r *Renderer) RenderPublicState(view game.PublicGameView) string {
+func (r *Renderer) RenderPublicState(lang i18n.Lang, view game.PublicGameView) string {
 	var sb strings.Builder
 	if view.Closed || view.Phase == uno.Finished {
-		return r.renderClosedState(view)
+		return r.renderClosedState(lang, view)
 	}
 	if view.TopCard != nil {
-		sb.WriteString(fmt.Sprintf("🃏 Topo: <b>%s</b>\n", CardRepr(*view.TopCard)))
+		sb.WriteString(i18n.T(lang, i18n.TopCard, CardRepr(lang, *view.TopCard)) + "\n")
 		if view.TopCard.Color == uno.NoColor && view.ActiveColor != uno.NoColor {
-			sb.WriteString(fmt.Sprintf("🎨 Cor: %s <b>%s</b>\n", ColorIcon(view.ActiveColor), ColorNamePT(view.ActiveColor)))
+			sb.WriteString(i18n.T(lang, i18n.ActiveColorLine, ColorIcon(view.ActiveColor), ColorName(lang, view.ActiveColor)) + "\n")
 		}
 	}
 	if view.DrawCounter > 0 {
-		sb.WriteString(fmt.Sprintf("⚠️ Compra acumulada: %d cartas\n", view.DrawCounter))
+		sb.WriteString(i18n.T(lang, i18n.DrawAccumulated, view.DrawCounter, i18n.CardWord(lang, view.DrawCounter)) + "\n")
 	}
 	if len(view.Placements) == 1 {
-		sb.WriteString("🏅 Classificação: " + r.renderPlacements(view) + "\n")
+		sb.WriteString(i18n.T(lang, i18n.PlacementsLabel) + " " + r.renderPlacements(lang, view) + "\n")
 	} else if len(view.Placements) > 1 {
-		sb.WriteString("🏅 <b>Classificação</b>\n" + r.renderPlacements(view) + "\n")
+		sb.WriteString(i18n.T(lang, i18n.PlacementsTitle) + "\n" + r.renderPlacements(lang, view) + "\n")
 	}
 	sb.WriteString("\n")
 	switch view.Phase {
 	case uno.ChoosingPlayer:
-		sb.WriteString(fmt.Sprintf("🔀 <b>Aguardando %s escolher com quem trocar ou manter a mão!</b>\n", r.PlayerLink(view.PlayerChooserID, view)))
+		sb.WriteString(i18n.T(lang, i18n.WaitingSwapChoose, r.PlayerLink(lang, view.PlayerChooserID, view)) + "\n")
 	case uno.ChoosingColor:
-		sb.WriteString(fmt.Sprintf("🎨 <b>Aguardando %s escolher a cor!</b>\n", r.PlayerLink(view.ColorChooserID, view)))
+		sb.WriteString(i18n.T(lang, i18n.WaitingColorChoose, r.PlayerLink(lang, view.ColorChooserID, view)) + "\n")
 	case uno.BlockingSwap:
 		// The target was already named publicly when chosen and the window
 		// opens whether or not they hold the Skip, so naming them as the
 		// decider reveals nothing about their hand.
 		if view.BlockTargetID > 0 {
-			sb.WriteString(fmt.Sprintf("🔀 <b>Aguardando %s entregar a mão ou bloquear a troca!</b>\n", r.PlayerLink(view.BlockTargetID, view)))
+			sb.WriteString(i18n.T(lang, i18n.WaitingSwapBlock, r.PlayerLink(lang, view.BlockTargetID, view)) + "\n")
 		}
 	default:
 		if view.CurrentTurn > 0 {
-			sb.WriteString(fmt.Sprintf("Vez de: %s\n", r.PlayerLink(view.CurrentTurn, view)))
+			sb.WriteString(i18n.T(lang, i18n.TurnOf, r.PlayerLink(lang, view.CurrentTurn, view)) + "\n")
 		}
 	}
-	if order := r.renderOrder(view, view.CurrentTurn); order != "" {
+	if order := r.renderOrder(lang, view, view.CurrentTurn); order != "" {
 		sb.WriteString(order)
 	}
 	return strings.TrimSpace(sb.String())
@@ -312,7 +310,7 @@ func (r *Renderer) RenderPublicState(view game.PublicGameView) string {
 // renderOrder walks the active seats from startAt in the current direction and
 // includes each player's public card count. Counts are public information; the
 // cards themselves remain private to the inline hand menu.
-func (r *Renderer) renderOrder(view game.PublicGameView, startAt uno.PlayerID) string {
+func (r *Renderer) renderOrder(lang i18n.Lang, view game.PublicGameView, startAt uno.PlayerID) string {
 	if len(view.Order) == 0 {
 		return ""
 	}
@@ -333,7 +331,7 @@ func (r *Renderer) renderOrder(view game.PublicGameView, startAt uno.PlayerID) s
 			if player.ID != pid || !player.Active {
 				continue
 			}
-			text := fmt.Sprintf("%s (%d)", r.PlayerLink(pid, view), player.CardCount)
+			text := fmt.Sprintf("%s (%d)", r.PlayerLink(lang, pid, view), player.CardCount)
 			if player.CardCount == 1 {
 				text += " ⚠️ <b>UNO!</b>"
 			}
@@ -349,7 +347,7 @@ func (r *Renderer) renderOrder(view game.PublicGameView, startAt uno.PlayerID) s
 
 // RenderTurn names the player whose decision is pending. A closed game has no
 // pending decision and therefore no turn line.
-func (r *Renderer) RenderTurn(view game.PublicGameView) string {
+func (r *Renderer) RenderTurn(lang i18n.Lang, view game.PublicGameView) string {
 	if view.Closed {
 		return ""
 	}
@@ -367,7 +365,7 @@ func (r *Renderer) RenderTurn(view game.PublicGameView) string {
 	if responsible <= 0 {
 		return ""
 	}
-	return fmt.Sprintf("Vez de: %s", r.PlayerLink(responsible, view))
+	return i18n.T(lang, i18n.TurnOf, r.PlayerLink(lang, responsible, view))
 }
 
 // RenderDecision names the pending decision directly: asking the decider
@@ -376,17 +374,27 @@ func (r *Renderer) RenderTurn(view game.PublicGameView) string {
 // card) and every step of the swap flow: choosing the target, choosing
 // the colour and the block window. With no decision pending it is just
 // the turn line.
-func (r *Renderer) RenderDecision(view game.PublicGameView) string {
+func (r *Renderer) RenderDecision(lang i18n.Lang, view game.PublicGameView) string {
 	switch {
 	case view.Phase == uno.ChoosingColor && view.ColorChooserID > 0:
-		return fmt.Sprintf("🎨 %s, escolha uma cor:", r.PlayerLink(view.ColorChooserID, view))
+		return i18n.T(lang, i18n.ChooseColorPrompt, r.PlayerLink(lang, view.ColorChooserID, view))
 	case view.Phase == uno.ChoosingPlayer && view.PlayerChooserID > 0:
-		return fmt.Sprintf("🔀 %s, escolha com quem trocar (ou mantenha a mão):", r.PlayerLink(view.PlayerChooserID, view))
+		return i18n.T(lang, i18n.ChooseSwapPrompt, r.PlayerLink(lang, view.PlayerChooserID, view))
 	case view.Phase == uno.BlockingSwap && view.BlockTargetID > 0:
-		return fmt.Sprintf("🔀 %s, entregue sua mão ou bloqueie a troca:", r.PlayerLink(view.BlockTargetID, view))
+		return i18n.T(lang, i18n.SwapBlockPrompt, r.PlayerLink(lang, view.BlockTargetID, view))
 	default:
-		return r.RenderTurn(view)
+		return r.RenderTurn(lang, view)
 	}
+}
+
+// renderDecisionAfter is RenderDecision for the message right after an
+// action: when the same player who just acted is up again, the narrator
+// says so instead of repeating the plain turn line (Gabriel, 2026-12-29).
+func (r *Renderer) renderDecisionAfter(lang i18n.Lang, actorID uno.PlayerID, view game.PublicGameView) string {
+	if view.Phase == uno.TakingTurn && actorID > 0 && view.CurrentTurn == actorID {
+		return i18n.T(lang, i18n.StillTurnOf, r.PlayerLink(lang, actorID, view))
+	}
+	return r.RenderDecision(lang, view)
 }
 
 // RenderActionConfirmation renders the only message posted for an accepted
@@ -397,33 +405,33 @@ func (r *Renderer) RenderDecision(view game.PublicGameView) string {
 // RenderSkipNotice announces a penalty skip: who was skipped, how much waiting
 // time they have left and whose turn it is. It never carries the top card or
 // the order with card counts, which belong exclusively to /state.
-func (r *Renderer) RenderSkipNotice(actorID uno.PlayerID, action uno.Action, outcome game.Outcome) string {
+func (r *Renderer) RenderSkipNotice(lang i18n.Lang, actorID uno.PlayerID, action uno.Action, outcome game.Outcome) string {
 	if outcome.View.Closed || outcome.View.Phase == uno.Finished || outcome.Skip == nil {
-		return r.RenderActionConfirmation(actorID, action, outcome)
+		return r.RenderActionConfirmation(lang, actorID, action, outcome)
 	}
 	seconds := int(outcome.Skip.Remaining.Seconds())
 	if outcome.Skip.Remaining > 0 && seconds == 0 {
 		seconds = 1
 	}
-	text := fmt.Sprintf("⏰ %s foi pulado. Tempo restante: %ds.", r.PlayerLink(outcome.Skip.PlayerID, outcome.View), seconds)
-	if turn := r.RenderTurn(outcome.View); turn != "" {
+	text := i18n.T(lang, i18n.SkipNotice, r.PlayerLink(lang, outcome.Skip.PlayerID, outcome.View), seconds)
+	if turn := r.RenderTurn(lang, outcome.View); turn != "" {
 		text += "\n\n" + turn
 	}
 	return text
 }
 
-func (r *Renderer) RenderActionConfirmation(actorID uno.PlayerID, action uno.Action, outcome game.Outcome) string {
+func (r *Renderer) RenderActionConfirmation(lang i18n.Lang, actorID uno.PlayerID, action uno.Action, outcome game.Outcome) string {
 	var prefix string
 	if action.Type == uno.CallBluff {
 		for _, ev := range outcome.Events {
 			if ev.Type != uno.BluffCalled {
 				continue
 			}
-			target := r.PlayerLink(ev.TargetID, outcome.View)
+			target := r.PlayerLink(lang, ev.TargetID, outcome.View)
 			if ev.Success {
-				prefix = fmt.Sprintf("Blefe pego! %s recebeu %d cartas!", target, ev.Count)
+				prefix = i18n.T(lang, i18n.BluffCaught, target, ev.Count)
 			} else {
-				prefix = fmt.Sprintf("%s não blefou! %s recebeu %d cartas!", target, r.PlayerLink(actorID, outcome.View), ev.Count)
+				prefix = i18n.T(lang, i18n.BluffNotCaught, target, r.PlayerLink(lang, actorID, outcome.View), ev.Count)
 			}
 			break
 		}
@@ -432,12 +440,12 @@ func (r *Renderer) RenderActionConfirmation(actorID uno.PlayerID, action uno.Act
 		for _, ev := range outcome.Events {
 			switch ev.Type {
 			case uno.HandsPassed:
-				prefix = fmt.Sprintf("🔄 %s passou a mão para %s!", r.PlayerLink(ev.PlayerID, outcome.View), r.PlayerLink(ev.TargetID, outcome.View))
+				prefix = i18n.T(lang, i18n.HandPassed, r.PlayerLink(lang, ev.PlayerID, outcome.View), r.PlayerLink(lang, ev.TargetID, outcome.View))
 			case uno.SwapBlocked:
-				prefix = fmt.Sprintf("🛡️ %s bloqueou a troca com 🚫 Pular!", r.PlayerLink(ev.PlayerID, outcome.View))
+				prefix = i18n.T(lang, i18n.SwapBlockedMsg, r.PlayerLink(lang, ev.PlayerID, outcome.View))
 			case uno.PlayerSkipped:
 				if ev.Reason == "block" {
-					prefix = fmt.Sprintf("⏭️ %s perdeu a vez por ter bloqueado a troca.", r.PlayerLink(ev.PlayerID, outcome.View))
+					prefix = i18n.T(lang, i18n.LostTurnBlock, r.PlayerLink(lang, ev.PlayerID, outcome.View))
 				}
 			}
 			if prefix != "" {
@@ -445,30 +453,16 @@ func (r *Renderer) RenderActionConfirmation(actorID uno.PlayerID, action uno.Act
 			}
 		}
 	}
-	// A voluntary buy whose card cannot be played passes the turn in the same
-	// action. Narrate that lightly without naming the drawn card.
-	if prefix == "" && action.Type == uno.DrawCard && !outcome.View.Closed && outcome.View.CurrentTurn != actorID {
-		for _, ev := range outcome.Events {
-			if ev.Type == uno.CardsDrawn && ev.Count == 1 {
-				prefix = fmt.Sprintf("⏭️ %s comprou e passou a vez.", r.PlayerLink(actorID, outcome.View))
-				break
-			}
-		}
-	}
 	if outcome.View.Closed || outcome.View.Phase == uno.Finished {
-		final := r.renderClosedState(outcome.View)
+		final := r.renderClosedState(lang, outcome.View)
 		if prefix == "" {
 			return final
 		}
 		return prefix + "\n\n" + final
 	}
-	block := r.RenderDecision(outcome.View)
+	block := r.renderDecisionAfter(lang, actorID, outcome.View)
 	if outcome.View.DrawCounter > 0 {
-		word := "cartas"
-		if outcome.View.DrawCounter == 1 {
-			word = "carta"
-		}
-		accumulated := fmt.Sprintf("⚠️ Compra acumulada: %d %s", outcome.View.DrawCounter, word)
+		accumulated := i18n.T(lang, i18n.DrawAccumulated, outcome.View.DrawCounter, i18n.CardWord(lang, outcome.View.DrawCounter))
 		if block != "" {
 			block = accumulated + "\n" + block
 		} else {
@@ -481,233 +475,68 @@ func (r *Renderer) RenderActionConfirmation(actorID uno.PlayerID, action uno.Act
 	return prefix + "\n\n" + block
 }
 
-func (r *Renderer) RenderWelcome(botUsername string) string {
-	mention := "@seubot"
-	if username := strings.TrimPrefix(strings.TrimSpace(botUsername), "@"); username != "" {
-		mention = "@" + html.EscapeString(username)
-	}
-
-	var sb strings.Builder
-	sb.WriteString("👋 <b>Bem-vindo ao UnoKamikaze!</b>\n\n")
-	sb.WriteString("<b>Siga estes passos:</b>\n<blockquote>")
-	sb.WriteString("1. Adicione este bot a um grupo.\n")
-	sb.WriteString(fmt.Sprintf("2. No grupo, crie uma partida com %s ou entre em uma partida em andamento com %s.\n", commandName(cmdNew), commandName(cmdJoin)))
-	sb.WriteString(fmt.Sprintf("3. Com pelo menos dois jogadores, inicie a partida com %s.\n", commandName(cmdStart)))
-	sb.WriteString(fmt.Sprintf("4. Toque em 🃏 <b>Suas cartas</b> na mensagem da partida, digite %s no campo de mensagem e aperte espaço, ou toque em <b>via %s</b> ao lado das mensagens. Você verá suas cartas (as cinzas não podem ser jogadas agora), opções extras como comprar e a opção <b>?</b> para ver o estado atual. Toque em uma opção para executar a ação.", mention, mention))
-	sb.WriteString("</blockquote>\n\n")
-
-	sb.WriteString(fmt.Sprintf("Jogadores podem entrar a qualquer momento, a menos que o lobby esteja fechado com %s. Para sair, use %s. Sem ação no prazo do turno (2 min por padrão), o turno é pulado automaticamente; %s também pode ser usado.\n\n",
-		commandName(cmdClose), commandName(cmdLeave), commandName(cmdSkip)))
-
-	sb.WriteString(fmt.Sprintf("<b>Configurações do grupo:</b> %s\n", commandName(cmdConfig)))
-	sb.WriteString(fmt.Sprintf("<b>Duelos 1x1:</b> %s abre um duelo no grupo; %s mostra seu histórico global.\n\n",
-		commandName(cmdX1New), commandName(cmdX1Hist)))
-
-	sb.WriteString("<b>Comandos do responsável pela partida:</b>\n<blockquote>")
-	sb.WriteString(fmt.Sprintf("%s — fecha o lobby\n", commandName(cmdClose)))
-	sb.WriteString(fmt.Sprintf("%s — reabre o lobby\n", commandName(cmdOpen)))
-	sb.WriteString(fmt.Sprintf("%s — encerra a partida\n", commandName(cmdKill)))
-	sb.WriteString(fmt.Sprintf("%s — expulsa um jogador (responda à mensagem dele)", commandName(cmdKick)))
-	sb.WriteString("</blockquote>\n\n")
-
-	sb.WriteString("<b>Administradores do grupo:</b>\n<blockquote>")
-	sb.WriteString(fmt.Sprintf("%s — importa um ranking mensal de uma lista antiga; responda à mensagem do ranking com o comando ou cole a lista depois dele. Pede confirmação antes de converter o grupo.", commandName(cmdImportRanking)))
-	sb.WriteString("</blockquote>\n\n")
-
-	writeRulesBlock(&sb)
-	sb.WriteString(fmt.Sprintf("\n\nUse %s para a lista completa de comandos.", commandName(cmdHelp)))
-	return sb.String()
+// RenderHelpLang is /help in the user's language: command list first,
+// then how to play with the full rules.
+func RenderHelpLang(lang i18n.Lang, botUsername string) string {
+	return renderCommands(lang, botUsername) + "\n\n" + renderHowTo(lang, botUsername)
 }
 
-func writeRulesBlock(sb *strings.Builder) {
-	sb.WriteString("<blockquote>")
-	sb.WriteString("📜 <b>Regras</b>\n")
-	sb.WriteString("• <b>Objetivo:</b> zerar a mão. A partida segue até restar um jogador; a ordem de saída define a colocação.\n")
-	sb.WriteString("• <b>Cartas:</b> 7 por jogador. Jogue uma carta da cor ativa ou com o mesmo número/símbolo. Coringa e +4 escolhem a cor.\n")
-	sb.WriteString("• <b>Comprar:</b> sem jogada, compre 1 carta. Se ela servir, jogue-a ou passe; se não, a vez passa. Uma compra por turno.\n")
-	sb.WriteString("• <b>Efeitos:</b> 🚫 pula o próximo; 🔄 inverte a direção (com 2 jogadores, funciona como 🚫); +2 e +4 fazem o próximo comprar e perder a vez.\n")
-	sb.WriteString("• <b>Empilhamento:</b> +2 sobre +2, +4 sobre +4, +4 sobre +2 e +2 da cor escolhida sobre +4. Quem não empilhar compra o total acumulado.\n")
-	sb.WriteString("• <b>Blefe do +4:</b> o alvo pode contestar no menu. Se o autor tinha a cor ativa, ele compra a penalidade; se não tinha, quem contestou compra a penalidade + 2 cartas.\n")
-	sb.WriteString("• <b>🔀 Trocar cartas:</b> escolha um alvo (ou manter a mão) e uma cor. O alvo decide no menu: entregar a mão, bloquear com o 🚫 da cor escolhida (perde a próxima vez) ou deixar o prazo acabar — a troca acontece.\n")
-	sb.WriteString("• <b>UNO:</b> anunciado automaticamente quando alguém fica com 1 carta.\n")
-	sb.WriteString("• <b>Tempo:</b> sem ação no prazo, o turno é pulado; cada pulo reduz o cronômetro daquele jogador (piso de 15s). /skip do próprio jogador é livre; de terceiros, só após o prazo.\n")
-	sb.WriteString("• <b>Limites:</b> até 10 jogadores por partida e 1 partida ativa por grupo.\n")
-	sb.WriteString("• <b>Ranking:</b> mensal por grupo; /settings alterna entre Vitória e Colocação e liga/desliga a carta 🔀 no grupo.")
-	sb.WriteString("</blockquote>")
-}
-
-func (r *Renderer) RenderHelp(botUsername string) string {
-	var sb strings.Builder
-	sb.WriteString("📖 <b>UnoKamikaze — Comandos</b>\n\n<blockquote>")
-	sb.WriteString("<b>/start</b> — Mostra a apresentação do bot no privado.\n")
-	orders := []commandID{cmdNew, cmdJoin, cmdClose, cmdOpen, cmdStart, cmdState, cmdRanking, cmdStats, cmdLeave, cmdSkip, cmdKick, cmdKill, cmdReset, cmdConfig, cmdImportRanking, cmdX1New, cmdX1Hist, cmdHelp}
-	for _, id := range orders {
-		sb.WriteString(fmt.Sprintf("<b>%s</b> — %s\n", commandName(id), commandDescriptions[id]))
-	}
-	sb.WriteString("</blockquote>\n\n")
-
-	sb.WriteString("Em grupos, mencionar o bot: ")
-	if botUsername != "" {
-		sb.WriteString(fmt.Sprintf("/join@%s. ", html.EscapeString(strings.TrimPrefix(botUsername, "@"))))
-	} else {
-		sb.WriteString("/join@seubot. ")
-	}
-	sb.WriteString("No privado, o sufixo é opcional.\n\n")
-
-	sb.WriteString("<b>Como jogar:</b> toque em 🃏 <b>Suas cartas</b> ou digite ")
-	if botUsername != "" {
-		sb.WriteString(fmt.Sprintf("@%s. ", html.EscapeString(strings.TrimPrefix(botUsername, "@"))))
-	} else {
-		sb.WriteString("@seubot. ")
-	}
-	sb.WriteString("Sua mão aparece no menu inline — cartas jogáveis em cor, as demais em cinza. ")
-	sb.WriteString("O grupo vê a jogada e <code>Vez de: Fulano</code>; use /state para o estado completo.\n\n")
-
-	writeRulesBlock(&sb)
-	sb.WriteString("\n\n")
-
-	sb.WriteString("🇧🇷 Esta é uma versão brasileira desenvolvida em Go (Golang), baseada no @unopybot.")
-	return sb.String()
-}
-
-func groupRankingSummary(system groups.RankingSystem) (string, string) {
+func groupRankingSummary(lang i18n.Lang, system groups.RankingSystem) (string, string) {
 	switch system {
 	case groups.Updated:
-		return "🏆 Colocação", "Os pontos seguem a posição final: quanto melhor, mais pontos."
+		return i18n.T(lang, i18n.RankingPlacementTitle), i18n.T(lang, i18n.RankingPlacementDesc)
 	case groups.Legacy:
 		fallthrough
 	default:
-		return "🏆 Vitória", "Quem não ficou em último recebe +1 ponto."
+		return i18n.T(lang, i18n.RankingVictoryTitle), i18n.T(lang, i18n.RankingVictoryDesc)
 	}
 }
 
-func swapHandsSummary(config groups.Config, globalOn bool) (string, string) {
+func swapStateWord(lang i18n.Lang, on bool) string {
+	if on {
+		return i18n.T(lang, i18n.StateOn)
+	}
+	return i18n.T(lang, i18n.StateOff)
+}
+
+func swapHandsSummary(lang i18n.Lang, config groups.Config, globalOn bool) (string, string) {
 	switch config.SwapHands {
 	case groups.SwapOn:
-		return "🔀 Trocar cartas: ligada neste grupo", "A carta entra no baralho (109 cartas), mesmo se o padrão global estiver desligado."
+		return i18n.T(lang, i18n.SwapOnTitle), i18n.T(lang, i18n.SwapOnDesc)
 	case groups.SwapOff:
-		return "🔀 Trocar cartas: desligada neste grupo", "A carta fica fora do baralho (108 cartas), mesmo se o padrão global estiver ligado."
+		return i18n.T(lang, i18n.SwapOffTitle), i18n.T(lang, i18n.SwapOffDesc)
 	default:
-		state := "ligada"
-		if !globalOn {
-			state = "desligada"
-		}
-		return fmt.Sprintf("🔀 Trocar cartas: herdado do global (%s)", state),
-			"Este grupo segue o padrão global do bot. Ligue ou desligue aqui para fugir dele."
+		return i18n.T(lang, i18n.SwapInheritTitle, swapStateWord(lang, globalOn)),
+			i18n.T(lang, i18n.SwapInheritDesc)
 	}
 }
 
 // RenderGroupConfig formats the current group configuration for the /settings
 // command, including the effective hand-swap state and where it comes from.
-func (r *Renderer) RenderGroupConfig(config groups.Config, globalSwapOn bool) string {
-	rankTitle, rankDesc := groupRankingSummary(config.RankingSystem)
-	swapTitle, swapDesc := swapHandsSummary(config, globalSwapOn)
-	return fmt.Sprintf("⚙️ <b>Configuração do Grupo</b>\n\n"+
+func (r *Renderer) RenderGroupConfig(lang i18n.Lang, config groups.Config, globalSwapOn bool) string {
+	rankTitle, rankDesc := groupRankingSummary(lang, config.RankingSystem)
+	swapTitle, swapDesc := swapHandsSummary(lang, config, globalSwapOn)
+	return fmt.Sprintf("%s\n\n"+
 		"<blockquote><b>%s</b>\n<i>%s</i></blockquote>\n"+
-		"<blockquote><b>%s</b>\n<i>%s</i></blockquote>\n\n"+
-		"Selecione abaixo para alterar.\n"+
-		"As mudanças afetarão apenas as próximas partidas criadas.",
-		rankTitle, rankDesc, swapTitle, swapDesc)
+		"<blockquote><b>%s</b>\n<i>%s</i></blockquote>\n\n%s",
+		i18n.T(lang, i18n.SettingsTitle),
+		rankTitle, rankDesc, swapTitle, swapDesc,
+		i18n.T(lang, i18n.SettingsFooter))
 }
 
 // RenderGlobalSwapConfig formats the owner-only /swap panel.
-func RenderGlobalSwapConfig(globalOn bool) string {
-	state := "ligada"
-	if !globalOn {
-		state = "desligada"
-	}
-	return fmt.Sprintf("🔀 <b>Carta Trocar cartas — padrão global</b>\n\n"+
-		"<blockquote>Agora: <b>%s</b> para os grupos que herdam do global.\n"+
-		"<i>Grupos que ligaram ou desligaram no /settings não são afetados. Vale da próxima partida em diante.</i></blockquote>", state)
-}
-
-// renderGlobalStats formats the aggregate across every group. The photo
-// already carries games and wins, so the caption keeps only the remaining
-// history; the text fallback has no photo and shows all of it.
-func renderGlobalStats(stats ranking.PlayerStats, includeGames bool) string {
-	var sb strings.Builder
-	sb.WriteString("📊 <b>Suas estatísticas globais</b>\n\n")
-	if !stats.HasHistory() {
-		sb.WriteString("Você ainda não tem partidas pontuadas em nenhum grupo.")
-		return sb.String()
-	}
-	sb.WriteString("<blockquote>")
-	if includeGames {
-		sb.WriteString(fmt.Sprintf("🎮 <b>Partidas pontuadas:</b> %d\n", stats.Games))
-		sb.WriteString(fmt.Sprintf("🏆 <b>Vitórias:</b> %d\n", stats.Wins))
-	}
-	sb.WriteString(fmt.Sprintf("💠 <b>Pontos:</b> %s\n", ranking.FormatScore(stats.System, stats.Score)))
-	if stats.BestPosition > 0 {
-		sb.WriteString(fmt.Sprintf("🥇 <b>Melhor colocação:</b> %dº\n", stats.BestPosition))
-	}
-	if stats.AvgPosition != "" {
-		sb.WriteString(fmt.Sprintf("📉 <b>Colocação média:</b> %s\n", stats.AvgPosition))
-	}
-	sb.WriteString("</blockquote>\n\n")
-	sb.WriteString("Soma das partidas pontuadas em todos os grupos.")
-	if !includeGames {
-		sb.WriteString(" Não há posição global: o ranking é mensal por grupo — use /ranking para ver os seus.")
-	}
-	return sb.String()
-}
-
-// RenderPlayerStats formats the accumulated history of one player.
-func (r *Renderer) RenderPlayerStats(stats ranking.PlayerStats, scope string) string {
-	if scope == "" {
-		return renderGlobalStats(stats, true)
-	}
-	if !stats.HasHistory() {
-		return fmt.Sprintf("📊 <b>Suas estatísticas em %s</b>\n\nVocê ainda não tem partidas pontuadas aqui.", scope)
-	}
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("📊 <b>Suas estatísticas em %s</b>\n\n", scope))
-	sb.WriteString(fmt.Sprintf("Partidas pontuadas: %d\n", stats.Games))
-	sb.WriteString(fmt.Sprintf("Vitórias: %d\n", stats.Wins))
-	sb.WriteString(fmt.Sprintf("Pontos: %s\n", ranking.FormatScore(stats.System, stats.Score)))
-	if stats.BestPosition > 0 {
-		sb.WriteString(fmt.Sprintf("Melhor colocação: %dº\n", stats.BestPosition))
-	}
-	if stats.AvgPosition != "" {
-		sb.WriteString(fmt.Sprintf("Colocação média: %s\n", stats.AvgPosition))
-	}
-	if stats.Rank > 0 && stats.Total > 0 {
-		sb.WriteString(fmt.Sprintf("Posição no ranking: %d de %d\n", stats.Rank, stats.Total))
-	}
-	return strings.TrimRight(sb.String(), "\n")
-}
-
-// RenderStatsCaption carries the stats that do not fit on the photo. The card
-// itself shows games and wins; the caption keeps the remaining history visible.
-func (r *Renderer) RenderStatsCaption(stats ranking.PlayerStats, scope string) string {
-	if scope == "" {
-		return renderGlobalStats(stats, false)
-	}
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("📊 <b>Suas estatísticas em %s</b>\n\n", html.EscapeString(scope)))
-	if !stats.HasHistory() {
-		sb.WriteString("Você ainda não tem partidas pontuadas aqui.")
-		return sb.String()
-	}
-	sb.WriteString(fmt.Sprintf("Pontos: %s\n", ranking.FormatScore(stats.System, stats.Score)))
-	if stats.BestPosition > 0 {
-		sb.WriteString(fmt.Sprintf("Melhor colocação: %dº\n", stats.BestPosition))
-	}
-	if stats.AvgPosition != "" {
-		sb.WriteString(fmt.Sprintf("Colocação média: %s\n", stats.AvgPosition))
-	}
-	if stats.Rank > 0 && stats.Total > 0 {
-		sb.WriteString(fmt.Sprintf("Posição no ranking: %d de %d", stats.Rank, stats.Total))
-	}
-	return strings.TrimRight(sb.String(), "\n")
+func RenderGlobalSwapConfig(lang i18n.Lang, globalOn bool) string {
+	return fmt.Sprintf("%s\n\n<blockquote>%s</blockquote>",
+		i18n.T(lang, i18n.GlobalSwapTitle),
+		i18n.T(lang, i18n.GlobalSwapBody, swapStateWord(lang, globalOn)))
 }
 
 // RenderGroupWelcome formats the introductory message when the bot joins a group.
-func (r *Renderer) RenderGroupWelcome(config groups.Config) string {
-	rankLabel := "Vitória"
+func (r *Renderer) RenderGroupWelcome(lang i18n.Lang, config groups.Config) string {
+	rankLabel := i18n.T(lang, i18n.RankingByVictory)
 	if config.RankingSystem == groups.Updated {
-		rankLabel = "Colocação"
+		rankLabel = i18n.T(lang, i18n.RankingByPlacement)
 	}
-	return fmt.Sprintf("👋 <b>Olá! Obrigado por adicionar o UnoKamikaze ao grupo!</b>\n\n"+
-		"O bot já está pronto para jogar. As partidas usam o modo <b>Caseiro</b> e o ranking <b>%s</b>.\n\n"+
-		"Use /newgame para iniciar uma partida ou clique no botão abaixo para personalizar as opções do grupo.", rankLabel)
+	return i18n.T(lang, i18n.GroupWelcomeTitle) + "\n" +
+		i18n.T(lang, i18n.GroupWelcomeBody, rankLabel)
 }

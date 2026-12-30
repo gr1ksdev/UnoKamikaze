@@ -183,7 +183,7 @@ func TestDepartureUsesExistingPlacementsForRanking(t *testing.T) {
 					if !p.Eligible() {
 						continue
 					}
-					want := ranking.Units(1000)
+					want := ranking.Units(500)
 					if r.RankingSystem == groups.Legacy {
 						want = 100
 					}

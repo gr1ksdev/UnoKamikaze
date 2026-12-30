@@ -16,7 +16,9 @@ func TestRenderCoversFallbackScriptsAndEmoji(t *testing.T) {
 		"José ∅ 𝒆",
 	} {
 		t.Run(name, func(t *testing.T) {
-			data, err := Render(Data{Name: name, Games: 12, Wins: 3, HasHistory: true})
+			card := sampleCard()
+			card.Name = name
+			data, err := RenderRankingCard(card)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -45,7 +47,7 @@ func TestRichAdvanceIsFiniteForEveryGlyph(t *testing.T) {
 }
 
 func TestRichTemplateVersionInvalidatesOldCache(t *testing.T) {
-	if TemplateVersion != "stats-card-v4-rich" {
+	if TemplateVersion != "ranking-card-v6-no-group-label" {
 		t.Fatalf("unexpected template version %q", TemplateVersion)
 	}
 }

@@ -7,15 +7,20 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/mymmrac/telego"
 )
 
 type InlineHandler struct {
 	finalize   func(context.Context, game.Outcome) func()
+	languages  LanguageStore
+	langCache  *sync.Map
+	seenLangs  *seenLanguages
 	bot        BotAPI
 	service    *game.Service
 	renderer   *Renderer
@@ -42,6 +47,8 @@ func NewInlineHandler(
 		tokenTTL = 2 * time.Minute
 	}
 	return &InlineHandler{
+		langCache:  &sync.Map{},
+		seenLangs:  newSeenLanguages(),
 		bot:        bot,
 		service:    service,
 		renderer:   renderer,
@@ -60,6 +67,9 @@ func (h *InlineHandler) HandleInlineQuery(ctx context.Context, query *telego.Inl
 	started := time.Now()
 
 	actorID := uno.PlayerID(query.From.ID)
+	// The hand is individual: it always follows its own player.
+	lang := h.languageFor(ctx, &query.From)
+	ctx = withLanguage(ctx, lang)
 	h.renderer.userCache.Put(actorID, query.From.FirstName, query.From.Username)
 
 	var results []telego.InlineQueryResult
@@ -77,14 +87,14 @@ func (h *InlineHandler) HandleInlineQuery(ctx context.Context, query *telego.Inl
 		results = append(results, &telego.InlineQueryResultArticle{
 			Type:        "article",
 			ID:          "no_game",
-			Title:       "Você não está participando de nenhuma partida",
-			Description: "Use /newgame para criar ou /join em um grupo para jogar.",
+			Title:       i18n.T(lang, i18n.InlineNoGameTitle),
+			Description: i18n.T(lang, i18n.InlineNoGameDesc),
 			InputMessageContent: &telego.InputTextMessageContent{
-				MessageText: "Você não está participando de nenhuma partida de UNO no momento. Use /newgame para criar ou /join em um grupo para jogar!",
+				MessageText: i18n.T(lang, i18n.InlineNoGameText),
 			},
 		})
 	} else {
-		results, nextOffset = h.buildPlayerHandResults(ctx, actorID, targetGameID, query.Offset)
+		results, nextOffset = h.buildPlayerHandResults(ctx, lang, actorID, targetGameID, query.Offset)
 	}
 
 	// A cached sticker with an empty file id is always rejected by Telegram,
@@ -114,7 +124,7 @@ func (h *InlineHandler) HandleInlineQuery(ctx context.Context, query *telego.Inl
 		// preserves result IDs, so action tokens still work. If the query
 		// already expired or transport is down the retry fails too; that is
 		// logged and we stop — never loop on a query with a deadline.
-		fallback := stickerResultsToArticles(results)
+		fallback := stickerResultsToArticles(lang, results)
 		if len(fallback) == 0 {
 			h.logger.WarnContext(ctx, "inline article fallback empty, query left unanswered", "query_id", query.ID, "user_id", actorID, "duration_ms", time.Since(started).Milliseconds())
 			return
@@ -165,7 +175,7 @@ func stickerFileIDs(results []telego.InlineQueryResult) []string {
 // stickerResultsToArticles converts sticker results into text articles. The
 // result ID is preserved so ChosenInlineResult still consumes the same action
 // token, and the card sticker is no longer needed to identify the play.
-func stickerResultsToArticles(results []telego.InlineQueryResult) []telego.InlineQueryResult {
+func stickerResultsToArticles(lang i18n.Lang, results []telego.InlineQueryResult) []telego.InlineQueryResult {
 	fallback := make([]telego.InlineQueryResult, 0, len(results))
 	for _, result := range results {
 		sticker, ok := result.(*telego.InlineQueryResultCachedSticker)
@@ -178,10 +188,10 @@ func stickerResultsToArticles(results []telego.InlineQueryResult) []telego.Inlin
 			title = strings.SplitN(content.MessageText, "\n", 2)[0]
 		}
 		if title == "" {
-			title = cardLabelFromResultID(sticker.ID)
+			title = cardLabelFromResultID(lang, sticker.ID)
 		}
 		if description == "" {
-			description = "Toque para jogar"
+			description = i18n.T(lang, i18n.InlineTapToPlay)
 		}
 		content := sticker.InputMessageContent
 		if content == nil {
@@ -200,18 +210,19 @@ func stickerResultsToArticles(results []telego.InlineQueryResult) []telego.Inlin
 
 // cardLabelFromResultID derives a readable label from a sticker's result ID:
 // playable cards use the action token prefix, grey cards carry "grey_<card>_<i>".
-func cardLabelFromResultID(id string) string {
+func cardLabelFromResultID(lang i18n.Lang, id string) string {
 	if strings.HasPrefix(id, "grey_") {
-		return "Carta indisponível"
+		return i18n.T(lang, i18n.InlineCardUnavailable)
 	}
 	if strings.HasPrefix(id, "info_") {
-		return "Estado do jogo"
+		return i18n.T(lang, i18n.InlineGameState)
 	}
-	return "Jogar carta"
+	return i18n.T(lang, i18n.InlinePlayCard)
 }
 
 func (h *InlineHandler) buildPlayerHandResults(
 	ctx context.Context,
+	lang i18n.Lang,
 	actorID uno.PlayerID,
 	gameID uno.GameID,
 	offsetStr string,
@@ -221,9 +232,9 @@ func (h *InlineHandler) buildPlayerHandResults(
 		return []telego.InlineQueryResult{&telego.InlineQueryResultArticle{
 			Type:                "article",
 			ID:                  "closed_game",
-			Title:               "Partida encerrada",
-			Description:         "Esta partida já foi encerrada.",
-			InputMessageContent: &telego.InputTextMessageContent{MessageText: "Esta partida já foi encerrada."},
+			Title:               i18n.T(lang, i18n.InlineClosedTitle),
+			Description:         i18n.T(lang, i18n.InlineClosedDesc),
+			InputMessageContent: &telego.InputTextMessageContent{MessageText: i18n.T(lang, i18n.InlineClosedDesc)},
 		}}, ""
 	}
 	if err != nil {
@@ -231,10 +242,10 @@ func (h *InlineHandler) buildPlayerHandResults(
 			&telego.InlineQueryResultArticle{
 				Type:        "article",
 				ID:          "unavailable_game",
-				Title:       "Partida não disponível ou você não participa dela",
-				Description: "Abra @bot novamente para ver suas partidas ativas.",
+				Title:       i18n.T(lang, i18n.InlineUnavailableTitle),
+				Description: i18n.T(lang, i18n.InlineUnavailableDesc),
 				InputMessageContent: &telego.InputTextMessageContent{
-					MessageText: "Esta partida não está disponível ou você não está participando dela.",
+					MessageText: i18n.T(lang, i18n.InlineUnavailableText),
 				},
 			},
 		}, ""
@@ -245,13 +256,13 @@ func (h *InlineHandler) buildPlayerHandResults(
 			&telego.InlineQueryResultArticle{
 				Type:        "article",
 				ID:          fmt.Sprintf("lobby_%s", gameID),
-				Title:       "A partida ainda não começou",
-				Description: "Aguarde o responsável iniciar com /start",
+				Title:       i18n.T(lang, i18n.InlineLobbyTitle),
+				Description: i18n.T(lang, i18n.InlineLobbyDesc),
 				InputMessageContent: &telego.InputTextMessageContent{
-					MessageText: fmt.Sprintf("A partida no grupo <b>%s</b> ainda não foi iniciada. Aguarde o responsável usar /start!", view.Public.ChatName),
+					MessageText: i18n.T(lang, i18n.InlineLobbyText, view.Public.ChatName),
 					ParseMode:   "HTML",
 				},
-				ReplyMarkup: makeGameButtons(view.Public),
+				ReplyMarkup: makeGameButtons(lang, view.Public),
 			},
 		}, ""
 	}
@@ -261,10 +272,10 @@ func (h *InlineHandler) buildPlayerHandResults(
 
 	// 1. Action controls if it's the player's turn
 	if view.Public.Phase == uno.ChoosingPlayer {
-		return h.playerChoiceResults(actorID, view), ""
+		return h.playerChoiceResults(lang, actorID, view), ""
 	}
 	if view.Public.Phase == uno.BlockingSwap {
-		return h.swapBlockResults(actorID, view, offsetStr)
+		return h.swapBlockResults(lang, actorID, view, offsetStr)
 	}
 	if view.Public.Phase == uno.ChoosingColor {
 		if view.Public.ColorChooserID == actorID {
@@ -274,10 +285,10 @@ func (h *InlineHandler) buildPlayerHandResults(
 				color uno.Color
 				name  string
 			}{
-				{uno.Red, "❤️ Vermelho"},
-				{uno.Blue, "💙 Azul"},
-				{uno.Green, "💚 Verde"},
-				{uno.Yellow, "💛 Amarelo"},
+				{uno.Red, ColorIcon(uno.Red) + " " + ColorName(lang, uno.Red)},
+				{uno.Blue, ColorIcon(uno.Blue) + " " + ColorName(lang, uno.Blue)},
+				{uno.Green, ColorIcon(uno.Green) + " " + ColorName(lang, uno.Green)},
+				{uno.Yellow, ColorIcon(uno.Yellow) + " " + ColorName(lang, uno.Yellow)},
 			}
 			for _, c := range colors {
 				tok, _ := h.tokens.CreateActionToken(actorID, gameID, view.Public.ChatID, uno.Action{
@@ -290,7 +301,7 @@ func (h *InlineHandler) buildPlayerHandResults(
 				results = append(results, &telego.InlineQueryResultArticle{
 					Type:        "article",
 					ID:          tok,
-					Title:       "Escolha sua cor",
+					Title:       i18n.T(lang, i18n.InlineChooseColorTitle),
 					Description: c.name,
 					InputMessageContent: &telego.InputTextMessageContent{
 						MessageText: c.name,
@@ -303,15 +314,15 @@ func (h *InlineHandler) buildPlayerHandResults(
 			if len(sortedHand) > 0 {
 				var descs []string
 				for _, cv := range sortedHand {
-					descs = append(descs, CardRepr(cv.Card))
+					descs = append(descs, CardRepr(lang, cv.Card))
 				}
 				results = append(results, &telego.InlineQueryResultArticle{
 					Type:        "article",
 					ID:          fmt.Sprintf("hand_%s_%d", gameID, view.Public.Revision),
-					Title:       "Cartas (toque para estado do jogo):",
+					Title:       i18n.T(lang, i18n.InlineCardsTitle),
 					Description: strings.Join(descs, ", "),
 					InputMessageContent: &telego.InputTextMessageContent{
-						MessageText: h.renderer.RenderPublicState(view.Public),
+						MessageText: h.renderer.RenderPublicState(lang, view.Public),
 						ParseMode:   "HTML",
 					},
 				})
@@ -321,14 +332,14 @@ func (h *InlineHandler) buildPlayerHandResults(
 		}
 
 		// Other player viewing hand during ChoosingColor
-		chooserName := h.renderer.userCache.GetRawName(view.Public.ColorChooserID)
+		chooserName := h.renderer.userCache.GetRawNameLang(lang, view.Public.ColorChooserID)
 		results = append(results, &telego.InlineQueryResultArticle{
 			Type:        "article",
 			ID:          fmt.Sprintf("wait_%s_%d", gameID, view.Public.Revision),
-			Title:       "Aguardando escolha de cor",
-			Description: fmt.Sprintf("Aguardando %s escolher a cor.", chooserName),
+			Title:       i18n.T(lang, i18n.InlineWaitingColorTitle),
+			Description: i18n.T(lang, i18n.InlineWaitingColorDesc, chooserName),
 			InputMessageContent: &telego.InputTextMessageContent{
-				MessageText: h.renderer.RenderPublicState(view.Public),
+				MessageText: h.renderer.RenderPublicState(lang, view.Public),
 				ParseMode:   "HTML",
 			},
 		})
@@ -336,15 +347,15 @@ func (h *InlineHandler) buildPlayerHandResults(
 		if len(sortedHand) > 0 {
 			var descs []string
 			for _, cv := range sortedHand {
-				descs = append(descs, CardRepr(cv.Card))
+				descs = append(descs, CardRepr(lang, cv.Card))
 			}
 			results = append(results, &telego.InlineQueryResultArticle{
 				Type:        "article",
 				ID:          fmt.Sprintf("hand_%s_%d", gameID, view.Public.Revision),
-				Title:       "Suas cartas (toque para estado do jogo):",
+				Title:       i18n.T(lang, i18n.InlineYourCardsTitle),
 				Description: strings.Join(descs, ", "),
 				InputMessageContent: &telego.InputTextMessageContent{
-					MessageText: h.renderer.RenderPublicState(view.Public),
+					MessageText: h.renderer.RenderPublicState(lang, view.Public),
 					ParseMode:   "HTML",
 				},
 			})
@@ -364,11 +375,7 @@ func (h *InlineHandler) buildPlayerHandResults(
 			if n == 0 {
 				n = 1
 			}
-			cardWord := "carta"
-			if n != 1 {
-				cardWord = "cartas"
-			}
-			msgText := fmt.Sprintf("Comprando %d %s", n, cardWord)
+			msgText := i18n.T(lang, i18n.InlineDrawing, n, i18n.CardWord(lang, n))
 
 			results = append(results, &telego.InlineQueryResultCachedSticker{
 				Type:          "sticker",
@@ -391,7 +398,7 @@ func (h *InlineHandler) buildPlayerHandResults(
 					ID:            tokBluff,
 					StickerFileID: Stickers["option_bluff"],
 					InputMessageContent: &telego.InputTextMessageContent{
-						MessageText: "Desafiando blefe!",
+						MessageText: i18n.T(lang, i18n.InlineChallengeBluff),
 					},
 				})
 			}
@@ -408,7 +415,7 @@ func (h *InlineHandler) buildPlayerHandResults(
 				ID:            tokPass,
 				StickerFileID: Stickers["option_pass"],
 				InputMessageContent: &telego.InputTextMessageContent{
-					MessageText: "Passar",
+					MessageText: i18n.T(lang, i18n.InlinePass),
 				},
 			})
 		}
@@ -457,7 +464,7 @@ func (h *InlineHandler) buildPlayerHandResults(
 						// A grey card is still a tap that posts a message to the
 						// group. Publish the same authoritative state as /state,
 						// never an error lecture about the card.
-						MessageText: h.renderer.RenderPublicState(view.Public),
+						MessageText: h.renderer.RenderPublicState(lang, view.Public),
 						ParseMode:   "HTML",
 					},
 				})
@@ -470,7 +477,7 @@ func (h *InlineHandler) buildPlayerHandResults(
 				ID:            fmt.Sprintf("info_%s_%d", gameID, view.Public.Revision),
 				StickerFileID: Stickers["option_info"],
 				InputMessageContent: &telego.InputTextMessageContent{
-					MessageText: h.renderer.RenderPublicState(view.Public),
+					MessageText: h.renderer.RenderPublicState(lang, view.Public),
 					ParseMode:   "HTML",
 				},
 			})
@@ -495,6 +502,8 @@ func (h *InlineHandler) HandleChosenInlineResult(ctx context.Context, chosen *te
 	}
 
 	actorID := uno.PlayerID(chosen.From.ID)
+	// The narrator follows whoever just acted.
+	lang := h.languageFor(ctx, &chosen.From)
 	h.renderer.userCache.Put(actorID, chosen.From.FirstName, chosen.From.Username)
 
 	tokenStr := chosen.ResultID
@@ -512,6 +521,7 @@ func (h *InlineHandler) HandleChosenInlineResult(ctx context.Context, chosen *te
 
 	// Schedule the state change in the designated chat worker queue to ensure in-order execution
 	accepted := h.dispatcher.EnqueueChat(actionToken.ChatID, func(taskCtx context.Context) {
+		taskCtx = withLanguage(taskCtx, lang)
 		actor := game.Actor{PlayerID: actorID, ChatID: actionToken.ChatID}
 		_ = h.service.ObservePlayer(taskCtx, actor, actionToken.GameID, observedName(chosen.From), chosen.From.Username)
 		outcome, err := h.service.Apply(taskCtx, actor, actionToken.GameID, actionToken.Action)
@@ -542,7 +552,7 @@ func (h *InlineHandler) HandleChosenInlineResult(ctx context.Context, chosen *te
 				unoPlayerID = ev.PlayerID
 				if _, err := h.bot.SendMessage(taskCtx, &telego.SendMessageParams{
 					ChatID:    telego.ChatID{ID: int64(actionToken.ChatID)},
-					Text:      fmt.Sprintf("🚨 <b>UNO!!!</b> %s tem só <b>UMA</b> carta! 🚨", h.renderer.PlayerLink(ev.PlayerID, outcome.View)),
+					Text:      i18n.T(lang, i18n.UnoAnnouncement, h.renderer.PlayerLink(lang, ev.PlayerID, outcome.View)),
 					ParseMode: "HTML",
 				}); err != nil {
 					h.logger.WarnContext(taskCtx, "failed to send UNO announcement",
@@ -556,7 +566,7 @@ func (h *InlineHandler) HandleChosenInlineResult(ctx context.Context, chosen *te
 			}
 		}
 
-		confText := h.renderer.RenderActionConfirmation(actorID, actionToken.Action, outcome)
+		confText := h.renderer.RenderActionConfirmation(lang, actorID, actionToken.Action, outcome)
 		if strings.TrimSpace(confText) == "" {
 			// Entering the block window intentionally posts nothing: any public
 			// line would reveal that the target holds the Skip card.
@@ -567,7 +577,7 @@ func (h *InlineHandler) HandleChosenInlineResult(ctx context.Context, chosen *te
 			Text:      confText,
 			ParseMode: "HTML",
 		}
-		if markup := makeGameButtons(outcome.View); markup != nil {
+		if markup := makeGameButtons(lang, outcome.View); markup != nil {
 			params.ReplyMarkup = markup
 		}
 		_, _ = h.bot.SendMessage(taskCtx, params)
@@ -593,28 +603,29 @@ func (h *InlineHandler) replyActionError(ctx context.Context, actorID uno.Player
 	}
 	h.tokens.SetActionResult(tokenStr, status)
 
+	lang := langFrom(ctx)
 	view, viewErr := h.service.PublicView(ctx, token.GameID)
 	var text string
 	var markup *telego.InlineKeyboardMarkup
 	switch {
 	case viewErr != nil:
-		text = "⚠️ Esta partida não está disponível."
+		text = i18n.T(lang, i18n.ErrGameUnavailable)
 	case view.Closed || view.Phase == uno.Finished:
-		text = "⚠️ Esta partida já foi encerrada."
+		text = i18n.T(lang, i18n.ErrGameClosedMsg)
 	default:
 		// Always the full authoritative state, exactly like /state: top card,
 		// the pending decision and the order with each player's card count.
-		state := h.renderer.RenderPublicState(view)
+		state := h.renderer.RenderPublicState(lang, view)
 		if status == "stale" {
 			// Only the hint why the old menu must be reopened; no card identity
 			// and no invented state.
-			text = "⚠️ Seleção antiga — abra Suas cartas novamente.\n\n" + state
+			text = i18n.T(lang, i18n.StaleSelection) + "\n\n" + state
 		} else {
 			text = state
 		}
 		// A player who left or already placed cannot reopen a private hand.
 		if _, err := h.service.PlayerView(ctx, game.Actor{PlayerID: actorID, ChatID: token.ChatID}, token.GameID); err == nil {
-			markup = makeGameButtons(view)
+			markup = makeGameButtons(lang, view)
 		}
 	}
 
@@ -666,7 +677,7 @@ func colorSortRank(c uno.Color, r uno.Rank) int {
 
 // playerChoiceResults shares the wildcard's inline selection flow. Only names
 // and public counts identify targets; no opponent's hand is exposed.
-func (h *InlineHandler) playerChoiceResults(actorID uno.PlayerID, view game.PlayerGameView) []telego.InlineQueryResult {
+func (h *InlineHandler) playerChoiceResults(lang i18n.Lang, actorID uno.PlayerID, view game.PlayerGameView) []telego.InlineQueryResult {
 	var results []telego.InlineQueryResult
 	if view.Public.PlayerChooserID == actorID {
 		// Keeping the hand comes first: it is the safe default and should not
@@ -676,9 +687,9 @@ func (h *InlineHandler) playerChoiceResults(actorID uno.PlayerID, view game.Play
 		}, h.tokenTTL)
 		if err == nil {
 			results = append(results, &telego.InlineQueryResultArticle{
-				Type: "article", ID: token, Title: "➡️ Manter minha mão",
-				Description:         "Não troca cartas; continue escolhendo a cor",
-				InputMessageContent: &telego.InputTextMessageContent{MessageText: "Mantendo minha mão; vou escolher a cor."},
+				Type: "article", ID: token, Title: i18n.T(lang, i18n.InlineKeepHandTitle),
+				Description:         i18n.T(lang, i18n.InlineKeepHandDesc),
+				InputMessageContent: &telego.InputTextMessageContent{MessageText: i18n.T(lang, i18n.InlineKeepHandText)},
 			})
 		}
 		for _, player := range view.Public.Players {
@@ -691,30 +702,30 @@ func (h *InlineHandler) playerChoiceResults(actorID uno.PlayerID, view game.Play
 			if err != nil {
 				continue
 			}
-			name := h.renderer.userCache.GetRawName(player.ID)
+			name := h.renderer.userCache.GetRawNameLang(lang, player.ID)
 			results = append(results, &telego.InlineQueryResultArticle{
-				Type: "article", ID: token, Title: "🔄 Trocar com " + name,
-				Description:         fmt.Sprintf("%d carta(s)", player.CardCount),
-				InputMessageContent: &telego.InputTextMessageContent{MessageText: "Escolhendo " + name + " para trocar cartas."},
+				Type: "article", ID: token, Title: i18n.T(lang, i18n.InlineSwapWithTitle, name),
+				Description:         fmt.Sprintf("%d %s", player.CardCount, i18n.CardWord(lang, player.CardCount)),
+				InputMessageContent: &telego.InputTextMessageContent{MessageText: i18n.T(lang, i18n.InlineSwapWithText, name)},
 			})
 		}
 	} else {
 		results = append(results, &telego.InlineQueryResultArticle{
 			Type: "article", ID: fmt.Sprintf("wait_%s_%d", view.Public.GameID, view.Public.Revision),
-			Title:               "Aguardando escolha de jogador",
-			Description:         h.renderer.userCache.GetRawName(view.Public.PlayerChooserID) + " está escolhendo com quem trocar cartas.",
-			InputMessageContent: &telego.InputTextMessageContent{MessageText: h.renderer.RenderPublicState(view.Public), ParseMode: "HTML"},
+			Title:               i18n.T(lang, i18n.InlineWaitingPlayerTitle),
+			Description:         i18n.T(lang, i18n.InlineWaitingPlayerDesc, h.renderer.userCache.GetRawNameLang(lang, view.Public.PlayerChooserID)),
+			InputMessageContent: &telego.InputTextMessageContent{MessageText: h.renderer.RenderPublicState(lang, view.Public), ParseMode: "HTML"},
 		})
 	}
 	var descriptions []string
 	for _, card := range sortHand(view.Hand) {
-		descriptions = append(descriptions, CardRepr(card.Card))
+		descriptions = append(descriptions, CardRepr(lang, card.Card))
 	}
 	if len(descriptions) > 0 {
 		results = append(results, &telego.InlineQueryResultArticle{
 			Type: "article", ID: fmt.Sprintf("hand_%s_%d", view.Public.GameID, view.Public.Revision),
-			Title: "Suas cartas (toque para estado do jogo):", Description: strings.Join(descriptions, ", "),
-			InputMessageContent: &telego.InputTextMessageContent{MessageText: h.renderer.RenderPublicState(view.Public), ParseMode: "HTML"},
+			Title: i18n.T(lang, i18n.InlineYourCardsTitle), Description: strings.Join(descriptions, ", "),
+			InputMessageContent: &telego.InputTextMessageContent{MessageText: h.renderer.RenderPublicState(lang, view.Public), ParseMode: "HTML"},
 		})
 	}
 	return results
@@ -724,31 +735,31 @@ func (h *InlineHandler) playerChoiceResults(actorID uno.PlayerID, view game.Play
 // block window. The Skip of the chosen colour is the block control (tap the
 // sticker); the remaining cards are grey and the pass sticker permits the swap.
 // Everyone else only sees a waiting notice.
-func (h *InlineHandler) swapBlockResults(actorID uno.PlayerID, view game.PlayerGameView, offsetStr string) ([]telego.InlineQueryResult, string) {
+func (h *InlineHandler) swapBlockResults(lang i18n.Lang, actorID uno.PlayerID, view game.PlayerGameView, offsetStr string) ([]telego.InlineQueryResult, string) {
 	var results []telego.InlineQueryResult
 	if view.Public.BlockTargetID != actorID {
 		results = append(results, &telego.InlineQueryResultArticle{
 			Type:        "article",
 			ID:          fmt.Sprintf("wait_%s_%d", view.Public.GameID, view.Public.Revision),
-			Title:       "Aguardando resolução da troca",
-			Description: "Aguardando a resolução da troca de mãos.",
+			Title:       i18n.T(lang, i18n.InlineWaitingSwapTitle),
+			Description: i18n.T(lang, i18n.InlineWaitingSwapDesc),
 			InputMessageContent: &telego.InputTextMessageContent{
-				MessageText: h.renderer.RenderPublicState(view.Public),
+				MessageText: h.renderer.RenderPublicState(lang, view.Public),
 				ParseMode:   "HTML",
 			},
 		})
 		var descriptions []string
 		for _, card := range sortHand(view.Hand) {
-			descriptions = append(descriptions, CardRepr(card.Card))
+			descriptions = append(descriptions, CardRepr(lang, card.Card))
 		}
 		if len(descriptions) > 0 {
 			results = append(results, &telego.InlineQueryResultArticle{
 				Type:        "article",
 				ID:          fmt.Sprintf("hand_%s_%d", view.Public.GameID, view.Public.Revision),
-				Title:       "Suas cartas (toque para estado do jogo):",
+				Title:       i18n.T(lang, i18n.InlineYourCardsTitle),
 				Description: strings.Join(descriptions, ", "),
 				InputMessageContent: &telego.InputTextMessageContent{
-					MessageText: h.renderer.RenderPublicState(view.Public),
+					MessageText: h.renderer.RenderPublicState(lang, view.Public),
 					ParseMode:   "HTML",
 				},
 			})
@@ -766,7 +777,7 @@ func (h *InlineHandler) swapBlockResults(actorID uno.PlayerID, view game.PlayerG
 			ID:            pass,
 			StickerFileID: Stickers["option_pass"],
 			InputMessageContent: &telego.InputTextMessageContent{
-				MessageText: "Passando minha mão.",
+				MessageText: i18n.T(lang, i18n.InlinePassHandText),
 			},
 		})
 	}
@@ -805,7 +816,7 @@ func (h *InlineHandler) swapBlockResults(actorID uno.PlayerID, view game.PlayerG
 			ID:            fmt.Sprintf("grey_%s_%d", cv.Card.ID, i),
 			StickerFileID: GetCardStickerGreyID(cv.Card),
 			InputMessageContent: &telego.InputTextMessageContent{
-				MessageText: h.renderer.RenderPublicState(view.Public),
+				MessageText: h.renderer.RenderPublicState(lang, view.Public),
 				ParseMode:   "HTML",
 			},
 		})

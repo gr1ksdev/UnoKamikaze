@@ -2,7 +2,10 @@ package postgres
 
 import (
 	"context"
+	"errors"
+
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -47,4 +50,29 @@ func (s *Store) KnownGroupUsers(ctx context.Context, chatID int64) ([]groups.Kno
 		return nil, operationError(ctx, "list known users")
 	}
 	return users, nil
+}
+
+// UserLanguage returns the language the user picked with the Language
+// button in the private /start. ok=false means no saved choice: the
+// caller detects from the Telegram language_code instead.
+func (s *Store) UserLanguage(ctx context.Context, userID int64) (string, bool, error) {
+	var language string
+	err := s.pool.QueryRow(ctx, `SELECT language FROM user_preferences WHERE user_id=$1`, userID).Scan(&language)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, operationError(ctx, "read user language")
+	}
+	return language, true, nil
+}
+
+// SetUserLanguage saves the language picked in the private /start.
+func (s *Store) SetUserLanguage(ctx context.Context, userID int64, language string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO user_preferences(user_id,language) VALUES($1,$2)
+ ON CONFLICT(user_id) DO UPDATE SET language=EXCLUDED.language,updated_at=now()`, userID, language)
+	if err != nil {
+		return operationError(ctx, "save user language")
+	}
+	return nil
 }

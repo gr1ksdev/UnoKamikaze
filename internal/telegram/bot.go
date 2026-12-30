@@ -19,6 +19,7 @@ import (
 	"github.com/gr1ksdev/UnoKamikaze/internal/config"
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 	"github.com/gr1ksdev/UnoKamikaze/internal/rankingimport"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
@@ -58,6 +59,9 @@ type Bot struct {
 	cmdHandler       *CommandHandler
 	cbHandler        *CallbackHandler
 	inlineHandler    *InlineHandler
+	languages        LanguageStore
+	langCache        *sync.Map
+	seenLangs        *seenLanguages
 	current          *currentGameTracker
 	x1Tracker        *x1Tracker
 	x1Repo           x1.Repository
@@ -98,6 +102,16 @@ func (b *Bot) SetKnownUsers(repository groups.UserRepository) {
 	b.knownUsers = repository
 	b.cmdHandler.knownUsers = repository
 	b.cbHandler.knownUsers = repository
+}
+
+// SetLanguageStore enables the saved language choice from the Language
+// button in the private /start. Without it, language is only detected
+// from the Telegram language_code on each message.
+func (b *Bot) SetLanguageStore(store LanguageStore) {
+	b.languages = store
+	b.cmdHandler.languages = store
+	b.cbHandler.languages = store
+	b.inlineHandler.languages = store
 }
 
 // SetRankingImports enables /importranking staging, reconciliation and application.
@@ -172,9 +186,20 @@ func New(api BotAPI, service *game.Service, tokens *TokenStore, renderer *Render
 	b.cmdHandler = NewCommandHandler(api, service, renderer, tokens, "", logger)
 	b.cmdHandler.current = b.current
 	b.cbHandler = NewCallbackHandler(api, service, renderer, tokens, logger)
+	b.cbHandler.cmd = b.cmdHandler
 	b.cbHandler.current = b.current
 	b.cbHandler.x1Tracker = b.x1Tracker
 	b.cbHandler.observedCache = b.cmdHandler.observedCache
+	langCache := &sync.Map{}
+	seenLangs := newSeenLanguages()
+	b.langCache = langCache
+	b.seenLangs = seenLangs
+	b.cmdHandler.langCache = langCache
+	b.cbHandler.langCache = langCache
+	b.inlineHandler.langCache = langCache
+	b.cmdHandler.seenLangs = seenLangs
+	b.cbHandler.seenLangs = seenLangs
+	b.inlineHandler.seenLangs = seenLangs
 	b.cbHandler.ensuredChats = &b.cmdHandler.ensuredChats
 	b.cmdHandler.x1Tracker = b.x1Tracker
 	return b
@@ -209,41 +234,45 @@ func (b *Bot) Run(ctx context.Context) error {
 	return b.runPolling(ctx, cfg)
 }
 func (b *Bot) registerCommands(ctx context.Context) error {
-	// Command names are English everywhere; descriptions stay Portuguese.
-	registrations := []telego.SetMyCommandsParams{
-		{
-			// Full list as a fallback when a more specific scope fails to register.
-			Commands: commandList(),
-			Scope:    &telego.BotCommandScopeDefault{Type: telego.ScopeTypeDefault},
-		},
-		{
-			Commands: privateCommandList(),
-			Scope:    &telego.BotCommandScopeAllPrivateChats{Type: telego.ScopeTypeAllPrivateChats},
-		},
-		{
-			Commands: commandList(),
-			Scope:    &telego.BotCommandScopeAllGroupChats{Type: telego.ScopeTypeAllGroupChats},
-		},
+	// Command names are English everywhere; descriptions follow the
+	// user's Telegram language. English is the default list (no
+	// language_code); pt/es/ru lists take precedence for those users.
+	// There is no /language command: language changes via the button
+	// in the private /start.
+	scopes := []struct {
+		scope    telego.BotCommandScope
+		commands func(i18n.Lang) []telego.BotCommand
+	}{
+		// Full list as a fallback when a more specific scope fails.
+		{&telego.BotCommandScopeDefault{Type: telego.ScopeTypeDefault}, commandList},
+		{&telego.BotCommandScopeAllPrivateChats{Type: telego.ScopeTypeAllPrivateChats}, privateCommandList},
+		{&telego.BotCommandScopeAllGroupChats{Type: telego.ScopeTypeAllGroupChats}, commandList},
 	}
-	for i := range registrations {
-		scope := registrations[i].Scope.ScopeType()
-		if err := b.api.SetMyCommands(ctx, &registrations[i]); err != nil {
-			b.logger.Warn("failed to register bot commands with Telegram", "scope", scope, "error", err.Error())
-			continue
+	for _, entry := range scopes {
+		for _, lang := range i18n.All {
+			params := &telego.SetMyCommandsParams{
+				Commands: entry.commands(lang),
+				Scope:    entry.scope,
+			}
+			if lang != i18n.Default {
+				params.LanguageCode = string(lang)
+			}
+			if err := b.api.SetMyCommands(ctx, params); err != nil {
+				b.logger.Warn("failed to register bot commands with Telegram",
+					"scope", entry.scope.ScopeType(), "language", string(lang), "error", err.Error())
+				continue
+			}
+			b.logger.InfoContext(ctx, "bot commands registered",
+				"scope", entry.scope.ScopeType(), "language", string(lang),
+				"commands", len(params.Commands))
 		}
-		names := make([]string, 0, len(registrations[i].Commands))
-		for _, command := range registrations[i].Commands {
-			names = append(names, command.Command)
-		}
-		b.logger.InfoContext(ctx, "bot commands registered", "scope", scope, "commands", strings.Join(names, ","))
-		b.verifyCommands(ctx, registrations[i].Scope)
+		b.verifyCommands(ctx, entry.scope)
 	}
 	return nil
 }
 
-// verifyCommands reads back what Telegram actually stores for a scope. A
-// language-specific list set via BotFather takes precedence over the generic
-// one, so remove those shadows to make the bot's Portuguese list authoritative.
+// verifyCommands reads back what Telegram stores for a scope's default
+// (English) list, so a registration failure is visible in the log.
 func (b *Bot) verifyCommands(ctx context.Context, scope telego.BotCommandScope) {
 	stored, err := b.api.GetMyCommands(ctx, &telego.GetMyCommandsParams{Scope: scope})
 	if err != nil {
@@ -255,16 +284,6 @@ func (b *Bot) verifyCommands(ctx context.Context, scope telego.BotCommandScope) 
 		names = append(names, command.Command)
 	}
 	b.logger.InfoContext(ctx, "telegram commands confirmed", "scope", scope.ScopeType(), "commands", strings.Join(names, ","))
-	for _, language := range []string{"pt", "en", "es"} {
-		shadow, err := b.api.GetMyCommands(ctx, &telego.GetMyCommandsParams{Scope: scope, LanguageCode: language})
-		if err != nil || len(shadow) == 0 {
-			continue
-		}
-		b.logger.Warn("language-specific commands shadow the bot list; removing", "scope", scope.ScopeType(), "language", language)
-		if err := b.api.DeleteMyCommands(ctx, &telego.DeleteMyCommandsParams{Scope: scope, LanguageCode: language}); err != nil {
-			b.logger.Warn("failed to remove language-specific commands", "scope", scope.ScopeType(), "language", language, "error", err.Error())
-		}
-	}
 }
 
 // clearChatCommandScope removes a per-chat command menu left behind by older
@@ -555,6 +574,14 @@ func (b *Bot) enqueueAutoSkip(candidate game.ExpiredTurn) bool {
 		if !applied {
 			return
 		}
+		// System message, no actor: it follows the player who must
+		// act next (or the skipped player when nobody is responsible).
+		next := responsiblePlayer(outcome.View)
+		if next <= 0 {
+			next = candidate.PlayerID
+		}
+		lang := b.languageForID(ctx, int64(next))
+		ctx = withLanguage(ctx, lang)
 		notify := b.finalizeOutcome(ctx, outcome)
 		if notify != nil {
 			b.tokens.InvalidateGame(outcome.View.GameID)
@@ -565,11 +592,11 @@ func (b *Bot) enqueueAutoSkip(candidate game.ExpiredTurn) bool {
 			// The target's window expired: the swap proceeds with the chosen
 			// colour and the group gets the normal action confirmation.
 			action := uno.Action{Type: uno.AllowSwap, PlayerID: candidate.PlayerID}
-			b.cmdHandler.reply(ctx, int64(candidate.ChatID), b.renderer.RenderActionConfirmation(candidate.PlayerID, action, outcome), makeGameButtons(outcome.View))
+			b.cmdHandler.reply(ctx, int64(candidate.ChatID), b.renderer.RenderActionConfirmation(lang, candidate.PlayerID, action, outcome), makeGameButtons(lang, outcome.View))
 			return
 		}
 		action := uno.Action{Type: uno.PenaltySkip, PlayerID: candidate.PlayerID}
-		b.cmdHandler.reply(ctx, int64(candidate.ChatID), b.renderer.RenderSkipNotice(candidate.PlayerID, action, outcome), makeGameButtons(outcome.View))
+		b.cmdHandler.reply(ctx, int64(candidate.ChatID), b.renderer.RenderSkipNotice(lang, candidate.PlayerID, action, outcome), makeGameButtons(lang, outcome.View))
 	})
 }
 func (b *Bot) submitUpdate(ctx context.Context, update telego.Update) bool {
@@ -601,10 +628,10 @@ func (b *Bot) processUpdate(ctx context.Context, update telego.Update) bool {
 				b.cmdHandler.HandleReset(c, update.Message, func() { b.dispatcher.ResetChat(chatID) })
 			})
 		}
-		if isCommand && command == "stats" {
+		if isCommand && (command == "ranking" || command == "stats") {
 			chatID := game.ChatID(update.Message.Chat.ID)
 			return b.dispatcher.EnqueueRead(chatID, func(c context.Context) {
-				b.cmdHandler.HandleStats(c, update.Message)
+				b.cmdHandler.HandleRankingRead(c, update.Message)
 			})
 		}
 	}

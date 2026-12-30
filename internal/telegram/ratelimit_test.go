@@ -122,7 +122,7 @@ func TestSendRateLimiterCancelledContextConsumesNothing(t *testing.T) {
 
 func TestRateLimitedMethods(t *testing.T) {
 	limited := []string{
-		"sendMessage", "sendRichMessage", "sendPhoto", "sendSticker",
+		"sendMessage", "sendRichMessage", "sendRichMessageDraft", "sendPhoto", "sendSticker",
 		"editMessageText", "editMessageReplyMarkup", "editMessageCaption",
 		"deleteMessage",
 	}

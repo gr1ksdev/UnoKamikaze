@@ -40,6 +40,7 @@ const (
 var rateLimitedMethods = map[string]bool{
 	"sendMessage":            true,
 	"sendRichMessage":        true,
+	"sendRichMessageDraft":   true,
 	"sendPhoto":              true,
 	"sendSticker":            true,
 	"editMessageText":        true,

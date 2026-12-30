@@ -6,12 +6,10 @@
 package statscard
 
 import (
-	"bytes"
 	"encoding/binary"
-	"fmt"
 	"image"
+	"image/color"
 	"image/draw"
-	"image/jpeg"
 	"sync"
 
 	"github.com/gogpu/gg/text"
@@ -19,7 +17,6 @@ import (
 	"github.com/gr1ksdev/UnoKamikaze/assets"
 	xdraw "golang.org/x/image/draw"
 	xfont "golang.org/x/image/font"
-	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
 )
 
@@ -48,21 +45,6 @@ func sfntTable(data []byte, tag string) []byte {
 }
 
 func isRichEmoji(r rune) bool { return r >= 0x1F000 && r <= 0x1FAFF }
-
-// baseHasGlyph reports whether the original DejaVu face can draw r.
-func baseHasGlyph(r rune) bool {
-	f, err := loadFont()
-	if err != nil {
-		return false
-	}
-	face, err := opentype.NewFace(f, &opentype.FaceOptions{Size: 48, DPI: 72})
-	if err != nil {
-		return false
-	}
-	defer face.Close()
-	_, _, ok := face.GlyphBounds(r)
-	return ok
-}
 
 // fallbackFont picks a bundled font for glyphs DejaVu lacks.
 func fallbackFont(r rune) []byte {
@@ -132,7 +114,7 @@ func fitRich(s string, size float64, maxWidth int) string {
 
 // drawFallbackGlyph draws one glyph with gg using a fresh FontSource, avoiding
 // gg's cross-font glyph-cache interference.
-func drawFallbackGlyph(canvas *image.RGBA, r rune, x, baseline, size float64) {
+func drawFallbackGlyph(canvas *image.RGBA, r rune, x, baseline, size float64, col color.RGBA) {
 	data := fallbackFont(r)
 	if data == nil {
 		return
@@ -141,7 +123,7 @@ func drawFallbackGlyph(canvas *image.RGBA, r rune, x, baseline, size float64) {
 	if err != nil {
 		return
 	}
-	text.Draw(canvas, string(r), src.Face(size), x, baseline, textColor)
+	text.Draw(canvas, string(r), src.Face(size), x, baseline, col)
 }
 
 // drawRichEmoji composites the CBDT bitmap for one complete emoji sequence.
@@ -185,18 +167,35 @@ func drawRichEmoji(canvas *image.RGBA, sequence string, x, baseline, size float6
 	draw.Draw(canvas, target, scaled, target.Min, draw.Over)
 }
 
+var textColor = color.RGBA{R: 255, G: 255, B: 255, A: 255}
+
 // drawRich draws s centred in box.
 func drawRich(canvas *image.RGBA, box image.Rectangle, s string, size float64) {
+	drawRichColor(canvas, box, s, size, textColor)
+}
+
+// drawRichColor draws s centred in box in the given colour.
+func drawRichColor(canvas *image.RGBA, box image.Rectangle, s string, size float64, col color.RGBA) {
 	total := measureRich(s, size)
 	x := float64(box.Min.X) + float64(box.Dx())/2 - total/2
 	baseline := float64(box.Min.Y) + float64(box.Dy()+int(size))/2
+	drawRichAt(canvas, x, baseline, s, size, col)
+}
+
+// drawRichLeft draws s left-aligned at x, vertically centred in box.
+func drawRichLeft(canvas *image.RGBA, box image.Rectangle, s string, size float64, col color.RGBA) {
+	baseline := float64(box.Min.Y) + float64(box.Dy()+int(size))/2
+	drawRichAt(canvas, float64(box.Min.X), baseline, s, size, col)
+}
+
+func drawRichAt(canvas *image.RGBA, x, baseline float64, s string, size float64, col color.RGBA) {
 
 	base, err := newFace(size)
 	if err != nil {
 		return
 	}
 	defer base.Close()
-	dr := &xfont.Drawer{Dst: canvas, Src: image.NewUniform(textColor), Face: base}
+	dr := &xfont.Drawer{Dst: canvas, Src: image.NewUniform(col), Face: base}
 	for _, run := range emoji.Segment(s) {
 		if run.IsEmoji {
 			drawRichEmoji(canvas, run.Text, x, baseline, size)
@@ -211,64 +210,8 @@ func drawRich(canvas *image.RGBA, box image.Rectangle, s string, size float64) {
 				x += float64(advance.Round())
 				continue
 			}
-			drawFallbackGlyph(canvas, r, x, baseline, size)
+			drawFallbackGlyph(canvas, r, x, baseline, size, col)
 			x += richAdvance(r, size)
 		}
 	}
-}
-
-// drawRichAvatar draws initials using the same fallback chain.
-func drawRichAvatar(canvas *image.RGBA, name string) error {
-	circle := avatarCircle()
-	filled := image.NewRGBA(circle)
-	draw.Draw(filled, circle, &image.Uniform{C: initialFill}, image.Point{}, draw.Src)
-	draw.DrawMask(canvas, circle, filled, circle.Min, avatarMask(), circle.Min, draw.Over)
-	initials := nameInitials(name)
-	if initials == "" {
-		initials = "?"
-	}
-	size := float64(min(circle.Dx(), circle.Dy())) * 0.42
-	drawRich(canvas, circle, initials, size)
-	return nil
-}
-
-// Render draws the data onto a copy of the template and returns JPEG bytes.
-func Render(d Data) ([]byte, error) {
-	base, err := baseTemplate()
-	if err != nil {
-		return nil, err
-	}
-	canvas := canvasPool.Get().(*image.RGBA)
-	defer canvasPool.Put(canvas)
-	draw.Draw(canvas, canvas.Bounds(), base, base.Bounds().Min, draw.Src)
-
-	if len(d.Avatar) > 0 {
-		if err := drawAvatar(canvas, d.Avatar); err != nil {
-			// A corrupt or unsupported photo falls back to rich initials.
-			if err := drawRichAvatar(canvas, d.Name); err != nil {
-				return nil, err
-			}
-		}
-	} else if err := drawRichAvatar(canvas, d.Name); err != nil {
-		return nil, err
-	}
-
-	nameSize := 58 * fontScale
-	drawRich(canvas, nameBox, fitRich(d.Name, nameSize, nameBox.Dx()), nameSize)
-	if d.HasHistory {
-		statSize := 96 * fontScale
-		for _, item := range []struct {
-			box image.Rectangle
-			n   int64
-		}{{gamesBox, d.Games}, {winsBox, d.Wins}} {
-			area := image.Rect(item.box.Min.X+item.box.Dx()/3, item.box.Min.Y, item.box.Max.X-12, item.box.Max.Y)
-			drawRich(canvas, area, fmt.Sprintf("%d", item.n), statSize)
-		}
-	}
-
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, canvas, &jpeg.Options{Quality: outputQuality}); err != nil {
-		return nil, fmt.Errorf("statscard: encode jpeg: %w", err)
-	}
-	return out.Bytes(), nil
 }

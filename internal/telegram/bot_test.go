@@ -45,27 +45,39 @@ func TestBot_StartupChecks(t *testing.T) {
 	}
 }
 
-func TestBot_RemovesLanguageCommandShadow(t *testing.T) {
+func TestBot_RegistersCommandsPerLanguage(t *testing.T) {
 	svc, _ := game.NewService()
 	api := newMockBotAPI()
-	api.MyCommandsByLanguage = map[string][]telego.BotCommand{
-		"pt": {{Command: "new", Description: "Velho comando"}},
-	}
 	bot := newTestBot(api, svc, nil, nil, time.Minute, nil)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- bot.Run(ctx) }()
-	waitForCondition(t, "language command shadow removal", func() bool {
-		api.mu.Lock()
-		defer api.mu.Unlock()
-		return slices.Contains(api.DeletedCommandLanguages, "pt")
-	})
-	cancel()
-	if err := <-done; err != nil {
+	if err := bot.registerCommands(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(api.DeletedCommandLanguages, "pt") {
-		t.Fatalf("language shadow not removed: %+v", api.DeletedCommandLanguages)
+	registrations := api.GetCommandRegistrations()
+	// 3 scopes x 4 languages; English is the default list (no code).
+	if len(registrations) != 12 {
+		t.Fatalf("expected 12 registrations, got %d", len(registrations))
+	}
+	seen := map[string]bool{}
+	for _, registration := range registrations {
+		seen[registration.Scope.ScopeType()+"/"+registration.LanguageCode] = true
+		for _, cmd := range registration.Commands {
+			if cmd.Command == "language" {
+				t.Fatal("registered a /language command; language is a button")
+			}
+			if cmd.Description == "" {
+				t.Fatalf("empty description for /%s (%s)", cmd.Command, registration.LanguageCode)
+			}
+		}
+	}
+	for _, scope := range []string{telego.ScopeTypeDefault, telego.ScopeTypeAllPrivateChats, telego.ScopeTypeAllGroupChats} {
+		for _, code := range []string{"", "pt", "es", "ru"} {
+			if !seen[scope+"/"+code] {
+				t.Errorf("missing registration %s language %q", scope, code)
+			}
+		}
+	}
+	if len(api.DeletedCommandLanguages) != 0 {
+		t.Fatalf("language lists must be registered, not deleted: %v", api.DeletedCommandLanguages)
 	}
 }
 
@@ -84,16 +96,16 @@ func TestBot_RunAndShutdown(t *testing.T) {
 
 	// Wait for startup and commands registration
 	waitForCondition(t, "command registrations", func() bool {
-		return len(mockAPI.GetCommandRegistrations()) == 3
+		return len(mockAPI.GetCommandRegistrations()) == 12
 	})
 
 	registrations := mockAPI.GetCommandRegistrations()
-	if len(registrations) != 3 {
-		t.Fatalf("expected default, private and group command registrations, got %d", len(registrations))
+	if len(registrations) != 12 {
+		t.Fatalf("expected default, private and group registrations in 4 languages, got %d", len(registrations))
 	}
 	wantByScope := map[string][]string{
 		telego.ScopeTypeDefault:         groupCommandNames(),
-		telego.ScopeTypeAllPrivateChats: {"start", "help", "ranking", "stats", "x1new", "x1history"},
+		telego.ScopeTypeAllPrivateChats: {"start", "help", "ranking", "x1new", "x1history"},
 		telego.ScopeTypeAllGroupChats:   groupCommandNames(),
 	}
 
@@ -124,7 +136,7 @@ func TestBot_RunAndShutdown(t *testing.T) {
 		UpdateID: 1,
 		Message: &telego.Message{
 			Chat: telego.Chat{ID: -10055, Type: "supergroup", Title: "UNO Group"},
-			From: &telego.User{ID: 1, FirstName: "Alice"},
+			From: &telego.User{LanguageCode: "pt-br", ID: 1, FirstName: "Alice"},
 			Text: "/newgame@unokamikaze",
 		},
 	}
@@ -177,7 +189,7 @@ func TestBot_ResetUsesRecoveryLaneAndAllowsNewGame(t *testing.T) {
 	}
 	reset := telego.Update{UpdateID: 900, Message: &telego.Message{
 		Chat: telego.Chat{ID: int64(chatID), Type: "supergroup"},
-		From: &telego.User{ID: ownerID}, Text: "/reset@unokamikaze",
+		From: &telego.User{LanguageCode: "pt-br", ID: ownerID}, Text: "/reset@unokamikaze",
 	}}
 	if !bot.submitUpdate(t.Context(), reset) {
 		t.Fatal("reset was rejected while normal queue was saturated")
@@ -206,7 +218,7 @@ func TestBot_ResetUsesRecoveryLaneAndAllowsNewGame(t *testing.T) {
 
 	create := telego.Update{UpdateID: 901, Message: &telego.Message{
 		Chat: telego.Chat{ID: int64(chatID), Type: "supergroup", Title: "Recovery"},
-		From: &telego.User{ID: ownerID}, Text: "/newgame@unokamikaze",
+		From: &telego.User{LanguageCode: "pt-br", ID: ownerID}, Text: "/newgame@unokamikaze",
 	}}
 	if !bot.submitUpdate(t.Context(), create) {
 		t.Fatal("new command was not admitted after reset")

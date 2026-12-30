@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"slices"
 	"strings"
 	"testing"
@@ -25,7 +26,7 @@ func TestSwapChoiceMenuFiltersTargetsAndProtectsTokens(t *testing.T) {
 			Players: []game.PublicPlayer{{ID: 1, Active: true}, {ID: 2, Active: true, CardCount: 3}, {ID: 3, Active: true, CardCount: 1}, {ID: 4, Active: false}},
 		},
 	}
-	results := h.playerChoiceResults(1, view)
+	results := h.playerChoiceResults(i18n.PT, 1, view)
 	if len(results) != 4 {
 		t.Fatalf("expected two targets, keep hand and private hand summary: %d", len(results))
 	}
@@ -58,17 +59,17 @@ func TestSwapChoiceMenuFiltersTargetsAndProtectsTokens(t *testing.T) {
 	if strings.Contains(summary.InputMessageContent.(*telego.InputTextMessageContent).MessageText, "private") {
 		t.Fatal("private data published")
 	}
-	waiting := h.playerChoiceResults(2, view)
+	waiting := h.playerChoiceResults(i18n.PT, 2, view)
 	if len(waiting) != 2 || !strings.HasPrefix(waiting[0].(*telego.InlineQueryResultArticle).ID, "wait_") {
 		t.Fatal(waiting)
 	}
 	// While the target choice is pending, the narrator calls the chooser
 	// directly instead of a redundant turn line.
-	confirmation := renderer.RenderActionConfirmation(1, uno.Action{Type: uno.ChoosePlayer, TargetID: 2}, game.Outcome{View: view.Public})
+	confirmation := renderer.RenderActionConfirmation(i18n.PT, 1, uno.Action{Type: uno.ChoosePlayer, TargetID: 2}, game.Outcome{View: view.Public})
 	if !strings.Contains(confirmation, "escolha com quem trocar (ou mantenha a mão):") || strings.Contains(confirmation, "Vez de:") {
 		t.Fatal(confirmation)
 	}
-	if !strings.Contains(renderer.PlayerLink(1, view.Public), "id=1") || !strings.Contains(renderer.PlayerLink(2, view.Public), "id=999") {
+	if !strings.Contains(renderer.PlayerLink(i18n.PT, 1, view.Public), "id=1") || !strings.Contains(renderer.PlayerLink(i18n.PT, 2, view.Public), "id=999") {
 		t.Fatal("wrong choice mention")
 	}
 	if GetCardStickerID(uno.Card{Rank: uno.SwapHands}) != "CAACAgEAAxkBAAER8VtqteJsR8-zG10NFeLTIZyxuZYsBQACBwkAAkkSsEU562tb90Ja3D0E" {
@@ -144,7 +145,7 @@ func TestSwapInlineFlowExchangesHandsAndRejectsOldSelection(t *testing.T) {
 	var playToken string
 	offset := ""
 	for {
-		results, next := b.inlineHandler.buildPlayerHandResults(t.Context(), actor, view.GameID, offset)
+		results, next := b.inlineHandler.buildPlayerHandResults(t.Context(), i18n.PT, actor, view.GameID, offset)
 		for _, r := range results {
 			if sticker, ok := r.(*telego.InlineQueryResultCachedSticker); ok && sticker.StickerFileID == Stickers["swap_hands"] {
 				playToken = sticker.ID
@@ -158,7 +159,7 @@ func TestSwapInlineFlowExchangesHandsAndRejectsOldSelection(t *testing.T) {
 	if playToken == "" {
 		t.Fatalf("missing playable swap %s", cardID)
 	}
-	b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: playToken, From: telego.User{ID: int64(actor), FirstName: "Chooser"}})
+	b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: playToken, From: telego.User{LanguageCode: "pt-br", ID: int64(actor), FirstName: "Chooser"}})
 	flushChat(t, b, view.ChatID)
 	pending, err := svc.PublicView(t.Context(), view.GameID)
 	if err != nil {
@@ -171,7 +172,7 @@ func TestSwapInlineFlowExchangesHandsAndRejectsOldSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	results, next := b.inlineHandler.buildPlayerHandResults(t.Context(), actor, view.GameID, "")
+	results, next := b.inlineHandler.buildPlayerHandResults(t.Context(), i18n.PT, actor, view.GameID, "")
 	if next != "" || len(results) != 3 {
 		t.Fatal("expected opponent, keep and summary")
 	}
@@ -185,17 +186,17 @@ func TestSwapInlineFlowExchangesHandsAndRejectsOldSelection(t *testing.T) {
 	if choice == nil {
 		t.Fatal("missing swap target decision")
 	}
-	oldResults, _ := b.inlineHandler.buildPlayerHandResults(t.Context(), actor, view.GameID, "")
+	oldResults, _ := b.inlineHandler.buildPlayerHandResults(t.Context(), i18n.PT, actor, view.GameID, "")
 	oldChoice := oldResults[0].(*telego.InlineQueryResultArticle)
-	b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: choice.ID, From: telego.User{ID: int64(other)}})
+	b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: choice.ID, From: telego.User{LanguageCode: "pt-br", ID: int64(other)}})
 	flushChat(t, b, view.ChatID)
 	unchanged, _ := svc.PublicView(t.Context(), view.GameID)
 	if unchanged.Revision != pending.Revision {
 		t.Fatal("third party confirmed swap")
 	}
-	b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: choice.ID, From: telego.User{ID: int64(actor)}})
+	b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: choice.ID, From: telego.User{LanguageCode: "pt-br", ID: int64(actor)}})
 	flushChat(t, b, view.ChatID)
-	colorResults, _ := b.inlineHandler.buildPlayerHandResults(t.Context(), actor, view.GameID, "")
+	colorResults, _ := b.inlineHandler.buildPlayerHandResults(t.Context(), i18n.PT, actor, view.GameID, "")
 	if len(colorResults) != 5 {
 		t.Fatalf("expected hand preview and four colours, got %d results", len(colorResults))
 	}
@@ -209,7 +210,7 @@ func TestSwapInlineFlowExchangesHandsAndRejectsOldSelection(t *testing.T) {
 	}
 	var expected []string
 	for _, cv := range sortHand(chooserView.Hand) {
-		expected = append(expected, CardRepr(cv.Card))
+		expected = append(expected, CardRepr(i18n.PT, cv.Card))
 	}
 	if preview.Description != strings.Join(expected, ", ") {
 		t.Fatalf("hand summary is not the chooser's own hand: %q", preview.Description)
@@ -217,14 +218,14 @@ func TestSwapInlineFlowExchangesHandsAndRejectsOldSelection(t *testing.T) {
 	var colorToken string
 	for _, result := range colorResults {
 		article, ok := result.(*telego.InlineQueryResultArticle)
-		if ok && article.Title == "Escolha sua cor" && strings.HasSuffix(article.Description, ColorNamePT(view.ActiveColor)) {
+		if ok && article.Title == "Escolha sua cor" && strings.HasSuffix(article.Description, ColorName(i18n.PT, view.ActiveColor)) {
 			colorToken = article.ID
 		}
 	}
 	if colorToken == "" {
 		t.Fatal("missing color decision after target")
 	}
-	b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: colorToken, From: telego.User{ID: int64(actor)}})
+	b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: colorToken, From: telego.User{LanguageCode: "pt-br", ID: int64(actor)}})
 	flushChat(t, b, view.ChatID)
 	// When the target happens to hold the Skip of the chosen colour the swap
 	// pauses for its decision. Permit it here so this test keeps exercising the
@@ -234,7 +235,7 @@ func TestSwapInlineFlowExchangesHandsAndRejectsOldSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	if awaiting.Phase == uno.BlockingSwap {
-		allowResults, _ := b.inlineHandler.buildPlayerHandResults(t.Context(), other, view.GameID, "")
+		allowResults, _ := b.inlineHandler.buildPlayerHandResults(t.Context(), i18n.PT, other, view.GameID, "")
 		var allowToken string
 		for _, result := range allowResults {
 			if sticker, ok := result.(*telego.InlineQueryResultCachedSticker); ok && sticker.StickerFileID == Stickers["option_pass"] {
@@ -244,7 +245,7 @@ func TestSwapInlineFlowExchangesHandsAndRejectsOldSelection(t *testing.T) {
 		if allowToken == "" {
 			t.Fatal("missing allow token")
 		}
-		b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: allowToken, From: telego.User{ID: int64(other)}})
+		b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: allowToken, From: telego.User{LanguageCode: "pt-br", ID: int64(other)}})
 		flushChat(t, b, view.ChatID)
 	}
 	final, err := svc.PublicView(t.Context(), view.GameID)
@@ -267,7 +268,7 @@ func TestSwapInlineFlowExchangesHandsAndRejectsOldSelection(t *testing.T) {
 		t.Fatal("wrong exchanged views")
 	}
 	for _, token := range []string{choice.ID, oldChoice.ID} {
-		b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: token, From: telego.User{ID: int64(actor)}})
+		b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: token, From: telego.User{LanguageCode: "pt-br", ID: int64(actor)}})
 		flushChat(t, b, view.ChatID)
 	}
 	stable, _ := svc.PublicView(t.Context(), view.GameID)
@@ -319,7 +320,7 @@ func TestSwapUnavailableUsesGreyStickerWithoutAction(t *testing.T) {
 	var unavailable *telego.InlineQueryResultCachedSticker
 	offset := ""
 	for {
-		results, next := b.inlineHandler.buildPlayerHandResults(t.Context(), actor, view.GameID, offset)
+		results, next := b.inlineHandler.buildPlayerHandResults(t.Context(), i18n.PT, actor, view.GameID, offset)
 		for _, result := range results {
 			sticker, ok := result.(*telego.InlineQueryResultCachedSticker)
 			if ok && sticker.StickerFileID == StickersGrey["swap_hands"] {
@@ -348,7 +349,7 @@ func TestSwapUnavailableUsesGreyStickerWithoutAction(t *testing.T) {
 	}
 	if !b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{
 		ResultID: unavailable.ID,
-		From:     telego.User{ID: int64(actor), FirstName: "Chooser"},
+		From:     telego.User{LanguageCode: "pt-br", ID: int64(actor), FirstName: "Chooser"},
 	}) {
 		t.Fatal("unavailable sticker was not handled")
 	}

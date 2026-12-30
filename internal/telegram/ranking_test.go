@@ -11,6 +11,7 @@ import (
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/mymmrac/telego"
@@ -26,8 +27,8 @@ func (f rankingReadFunc) ListUserMonthlyRankings(ctx context.Context, userID int
 	return ranking.UserMonthlyRankings{UserID: userID}, nil
 }
 
-func (f rankingReadFunc) ReadPlayerStats(ctx context.Context, chatID, userID int64, at time.Time) (ranking.PlayerStats, error) {
-	return ranking.PlayerStats{System: groups.Updated, Games: 2, Wins: 1, BestPosition: 1, AvgPosition: "1.50", Score: 1000}, nil
+func (f rankingReadFunc) ReadMonthlyPlayerStats(ctx context.Context, chatID, userID int64, system groups.RankingSystem, at time.Time) (ranking.MonthlyPlayerStats, error) {
+	return ranking.MonthlyPlayerStats{System: system, Games: 2, Wins: 1, Score: 1000, PositionSum: 3}, nil
 }
 
 func TestRenderGroupRankingUniqueSequentialRanks(t *testing.T) {
@@ -81,7 +82,7 @@ func TestRenderGroupRankingFormatsAndUnicode(t *testing.T) {
 }
 
 func TestRankingPreservesObservedDotName(t *testing.T) {
-	name := observedName(telego.User{ID: 123, FirstName: "."})
+	name := observedName(telego.User{LanguageCode: "pt-br", ID: 123, FirstName: "."})
 	group := ranking.GroupRanking{System: groups.Updated, MonthName: "Setembro", Total: 1, Entries: []ranking.Entry{{UserID: 123, DisplayName: name, Score: 3000}}}
 	if name != "." || RenderGroupRanking(group) != "🏆 Ranking do grupo · Setembro\n\n🥇 . · 30,00 pts" {
 		t.Fatal("observed name was changed: ", RenderGroupRanking(group))
@@ -98,14 +99,14 @@ func TestRenderGroupRankingLargeBoundedWholeLines(t *testing.T) {
 	if shown < 10 || messageUnits(text) > rankingMessageLimit || !utf8.ValidString(text) {
 		t.Fatalf("unsafe or undersized message: shown=%d units=%d", shown, messageUnits(text))
 	}
-	if !strings.HasSuffix(text, rankingRemaining(group.Total-int64(shown))) {
+	if !strings.HasSuffix(text, rankingRemainingLang(i18n.PT, group.Total-int64(shown))) {
 		t.Fatal("wrong omitted count", text)
 	}
 	// The next whole line cannot fit with its required suffix.
-	prefix := strings.TrimSuffix(text, rankingRemaining(group.Total-int64(shown)))
+	prefix := strings.TrimSuffix(text, rankingRemainingLang(i18n.PT, group.Total-int64(shown)))
 	next := group.Entries[shown]
 	line := fmt.Sprintf("\n%s %s · %s", placementLabel(shown+1), rankingName(next.DisplayName, next.UserID), ranking.FormatScore(group.System, next.Score))
-	if messageUnits(prefix+line+rankingRemaining(group.Total-int64(shown+1))) <= rankingMessageLimit {
+	if messageUnits(prefix+line+rankingRemainingLang(i18n.PT, group.Total-int64(shown+1))) <= rankingMessageLimit {
 		t.Fatal("stopped before filling message")
 	}
 	group.Entries[0].DisplayName = strings.Repeat("😀", 5000)
@@ -120,7 +121,7 @@ func TestRenderPointsMedalsAndPositions(t *testing.T) {
 	for i := 1; i <= 10; i++ {
 		r.Players = append(r.Players, ranking.Player{UserID: int64(i), DisplayName: fmt.Sprintf("P%d", i), Position: i, FinalStatus: "playing", Score: 100})
 	}
-	text := renderPoints(r)
+	text := renderPoints(i18n.PT, r)
 	for i, label := range []string{"🥇", "🥈", "🥉", "4.", "5.", "6.", "7.", "8.", "9.", "10."} {
 		if !strings.Contains(text, fmt.Sprintf("%s P%d · +1,00 pts", label, i+1)) {
 			t.Fatal(text)
@@ -148,26 +149,29 @@ func TestRankingCommandSharedRendererIsolationAndNoAdmin(t *testing.T) {
 		return ranking.GroupRanking{System: groups.Legacy, MonthName: "Outubro"}, nil
 	})})
 	for _, id := range []int64{-1, -2, -3} {
-		b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: id, Type: "supergroup"}, From: &telego.User{ID: 999, FirstName: "Membro"}, Text: "/ranking@unokamikaze"})
-		text := api.LastSentMessage()
+		b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: id, Type: "supergroup"}, From: &telego.User{ID: 999, FirstName: "Membro", LanguageCode: "pt-br"}, Text: "/ranking@unokamikaze"})
 		switch id {
 		case -1:
-			if text != "🏆 Ranking do grupo · Outubro\n\n🥇 Ana histórica · 15,00 pts" {
-				t.Fatal(text)
+			html := api.SentRichMessages[len(api.SentRichMessages)-1].RichMessage.HTML
+			if !strings.Contains(html, "🏆 Ranking de outubro") || !strings.Contains(html, "Ana histórica") || !strings.Contains(html, "<b>15,0</b>") {
+				t.Fatal(html)
 			}
 		case -2:
-			if text != "🏆 Ranking do grupo · Outubro\n\nAinda não há partidas pontuadas neste mês." {
-				t.Fatal(text)
+			html := api.SentRichMessages[len(api.SentRichMessages)-1].RichMessage.HTML
+			if !strings.Contains(html, "🏆 Ranking de outubro") || !strings.Contains(html, "Ainda não há partidas pontuadas neste mês.") {
+				t.Fatal(html)
 			}
 		case -3:
+			text := api.LastSentMessage()
 			if !strings.Contains(text, "Não foi possível") || strings.Contains(text, "Ainda não há") {
 				t.Fatal(text)
 			}
 		}
 	}
-	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 999, Type: "private"}, From: &telego.User{ID: 999}, Text: "/ranking@unokamikaze"})
-	if calls != 3 || api.LastSentMessage() != "🏆 Seus rankings\n\nVocê ainda não possui partidas pontuadas neste mês." {
-		t.Fatalf("expected empty private monthly ranking, got %q", api.LastSentMessage())
+	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 999, Type: "private"}, From: &telego.User{ID: 999, LanguageCode: "pt-br"}, Text: "/ranking@unokamikaze"})
+	if calls != 3 || len(api.SentRichMessages) != 3 ||
+		!strings.Contains(api.SentRichMessages[2].RichMessage.HTML, "Você ainda não possui partidas pontuadas neste mês.") {
+		t.Fatalf("expected empty private monthly ranking as rich, got %+v", api.SentRichMessages)
 	}
 }
 
@@ -175,6 +179,7 @@ func TestPostCommitRankingReadsUpdatedHistoryAndMatchesCommand(t *testing.T) {
 	svc, _ := game.NewService()
 	api := newMockBotAPI()
 	b := newTestBot(api, svc, nil, nil, 0, nil)
+	seedSeenLanguage(b, i18n.PT, 11, 22)
 	repo := &resultRepo{commit: ranking.Commit{Scored: true}, entered: make(chan struct{}), release: make(chan struct{})}
 	b.SetResultRepository(repo)
 	reads := 0
@@ -207,13 +212,25 @@ func TestPostCommitRankingReadsUpdatedHistoryAndMatchesCommand(t *testing.T) {
 		t.Fatal("no notification")
 	}
 	notify()
-	if len(api.SentMessages) != 2 || !strings.Contains(api.SentMessages[0].Text, "🏁 Partida encerrada") || !strings.Contains(api.SentMessages[1].Text, "Ana histórica · 20,00 pts") {
-		t.Fatal(api.SentMessages)
+	if len(api.SentMessages) != 1 || !strings.Contains(api.SentMessages[0].Text, "🏁 Partida encerrada") ||
+		len(api.SentRichMessages) != 1 || !strings.Contains(api.SentRichMessages[0].RichMessage.HTML, "Ana histórica") ||
+		!strings.Contains(api.SentRichMessages[0].RichMessage.HTML, "<b>20,0</b>") {
+		t.Fatal(api.SentMessages, api.SentRichMessages)
 	}
-	automatic := api.SentMessages[1].Text
-	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 42, Type: "group"}, From: &telego.User{ID: 999}, Text: "/ranking@unokamikaze"})
-	if api.LastSentMessage() != automatic || reads != 2 {
-		t.Fatal("different command renderer")
+	automatic := api.SentRichMessages[0].RichMessage.HTML
+	// The post-match ranking is the table alone; the card only comes
+	// when a user asks with /ranking (Gabriel, 2026-12-29).
+	if strings.Contains(automatic, "<details>") || strings.Contains(automatic, "tg://photo") {
+		t.Fatal("post-match ranking carries a stats card", automatic)
+	}
+	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 42, Type: "group"}, From: &telego.User{ID: 999, LanguageCode: "pt-br"}, Text: "/ranking@unokamikaze"})
+	if len(api.SentRichMessages) != 2 || reads != 2 {
+		t.Fatal("command ranking missing")
+	}
+	command := api.SentRichMessages[1].RichMessage.HTML
+	if !strings.HasPrefix(command, automatic) || !strings.Contains(command, "<details>") ||
+		!strings.Contains(command, "tg://photo?id=stats") {
+		t.Fatal("command ranking is not the same table plus the card", command)
 	}
 	// Failed and duplicate commits never consult or announce a fresh ranking.
 	for _, testRepo := range []*resultRepo{{err: errors.New("commit failed")}, {commit: ranking.Commit{Scored: true, AlreadyPersisted: true}}} {
@@ -246,16 +263,17 @@ func TestInlineScoredClosureSendsExactlyResultAndRanking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: token, From: telego.User{ID: int64(view.CurrentTurn), FirstName: "João <&>"}})
+	b.inlineHandler.HandleChosenInlineResult(t.Context(), &telego.ChosenInlineResult{ResultID: token, From: telego.User{LanguageCode: "pt-br", ID: int64(view.CurrentTurn), FirstName: "João <&>"}})
 	flushChat(t, b, view.ChatID)
-	if len(api.SentMessages) != 2 {
-		t.Fatalf("expected two independent messages: %+v", api.SentMessages)
+	if len(api.SentMessages) != 1 || len(api.SentRichMessages) != 1 {
+		t.Fatalf("expected result message plus rich ranking: %+v %+v", api.SentMessages, api.SentRichMessages)
 	}
-	if !strings.HasPrefix(api.SentMessages[0].Text, "🏁 Partida encerrada\n\n🥇") || !strings.Contains(api.SentMessages[0].Text, "+10,00 pts") {
+	if !strings.HasPrefix(api.SentMessages[0].Text, "🏁 Partida encerrada\n\n🥇") || !strings.Contains(api.SentMessages[0].Text, "+5,00 pts") {
 		t.Fatal(api.SentMessages[0].Text)
 	}
-	if api.SentMessages[1].Text != "🏆 Ranking do grupo · Setembro\n\n🥇 Histórico · 5 pts" {
-		t.Fatal(api.SentMessages[1].Text)
+	if html := api.SentRichMessages[0].RichMessage.HTML; !strings.Contains(html, "🏆 Ranking de setembro") ||
+		!strings.Contains(html, "🥇") || !strings.Contains(html, "Histórico") || !strings.Contains(html, "<b>5</b>") {
+		t.Fatal(html)
 	}
 	for _, msg := range api.SentMessages {
 		if msg.ParseMode != "HTML" || msg.ReplyMarkup != nil {
@@ -472,7 +490,7 @@ func TestRenderUserMonthlyRankings_SingleOmittedGroup(t *testing.T) {
 	}
 }
 
-func TestPrivateRankingCommand_ScopesToSenderAndNoButtons(t *testing.T) {
+func TestPrivateRankingCommand_ScopesToSenderAndTrashOnly(t *testing.T) {
 	svc, _ := game.NewService()
 	api := newMockBotAPI()
 	b := newTestBot(api, svc, nil, nil, 0, nil)
@@ -499,29 +517,33 @@ func TestPrivateRankingCommand_ScopesToSenderAndNoButtons(t *testing.T) {
 	// User 777 sends /ranking in private
 	b.cmdHandler.HandleMessage(t.Context(), &telego.Message{
 		Chat: telego.Chat{ID: 777, Type: "private"},
-		From: &telego.User{ID: 777, FirstName: "Freddy"},
+		From: &telego.User{ID: 777, FirstName: "Freddy", LanguageCode: "pt-br"},
 		Text: "/ranking@unokamikaze",
 	})
 
 	if queriedUserID != 777 {
 		t.Fatalf("expected query for user 777, got %d", queriedUserID)
 	}
-	sent := api.LastSentMessage()
-	if !strings.Contains(sent, "🏆 Seus rankings · Setembro") || !strings.Contains(sent, "• Galera · 15,00 pts") {
-		t.Fatalf("unexpected message content: %s", sent)
+	if len(api.SentRichMessages) != 1 {
+		t.Fatalf("expected one rich final, got %+v", api.SentRichMessages)
 	}
-	api.mu.Lock()
-	lastMsg := api.SentMessages[len(api.SentMessages)-1]
-	api.mu.Unlock()
-	if lastMsg.ReplyMarkup != nil {
-		t.Fatalf("expected no buttons or WebApp markup, got: %+v", lastMsg.ReplyMarkup)
+	sent := api.SentRichMessages[0].RichMessage.HTML
+	if !strings.Contains(sent, "🏆 Seus rankings") || !strings.Contains(sent, "Setembro") ||
+		!strings.Contains(sent, "Galera") || !strings.Contains(sent, "15,00 pts") {
+		t.Fatalf("unexpected rich content: %s", sent)
+	}
+	// One system only: no mode switch, just the trash button.
+	markup, _ := api.SentRichMessages[0].ReplyMarkup.(*telego.InlineKeyboardMarkup)
+	if markup == nil || len(markup.InlineKeyboard) != 1 || len(markup.InlineKeyboard[0]) != 1 ||
+		markup.InlineKeyboard[0][0].Text != "🗑️" {
+		t.Fatalf("expected only the trash button, got: %+v", api.SentRichMessages[0].ReplyMarkup)
 	}
 }
 
 type mockPrivateRankingRepo struct {
-	onListGroup   func(context.Context, int64, time.Time) (ranking.GroupRanking, error)
-	onListUser    func(context.Context, int64, time.Time) (ranking.UserMonthlyRankings, error)
-	onPlayerStats func(context.Context, int64, int64, time.Time) (ranking.PlayerStats, error)
+	onListGroup    func(context.Context, int64, time.Time) (ranking.GroupRanking, error)
+	onListUser     func(context.Context, int64, time.Time) (ranking.UserMonthlyRankings, error)
+	onMonthlyStats func(context.Context, int64, int64, groups.RankingSystem, time.Time) (ranking.MonthlyPlayerStats, error)
 }
 
 func (m *mockPrivateRankingRepo) ListGroupRanking(ctx context.Context, id int64, at time.Time) (ranking.GroupRanking, error) {
@@ -538,9 +560,9 @@ func (m *mockPrivateRankingRepo) ListUserMonthlyRankings(ctx context.Context, us
 	return ranking.UserMonthlyRankings{UserID: userID}, nil
 }
 
-func (m *mockPrivateRankingRepo) ReadPlayerStats(ctx context.Context, chatID, userID int64, at time.Time) (ranking.PlayerStats, error) {
-	if m.onPlayerStats != nil {
-		return m.onPlayerStats(ctx, chatID, userID, at)
+func (m *mockPrivateRankingRepo) ReadMonthlyPlayerStats(ctx context.Context, chatID, userID int64, system groups.RankingSystem, at time.Time) (ranking.MonthlyPlayerStats, error) {
+	if m.onMonthlyStats != nil {
+		return m.onMonthlyStats(ctx, chatID, userID, system, at)
 	}
-	return ranking.PlayerStats{}, nil
+	return ranking.MonthlyPlayerStats{System: system}, nil
 }

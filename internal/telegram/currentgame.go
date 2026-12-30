@@ -61,3 +61,23 @@ func (t *currentGameTracker) resolve(ctx context.Context, service *game.Service,
 	}
 	return games[0].GameID, true
 }
+
+// forgetGames drops remembered games that no longer exist (e.g. discarded
+// when the bot was removed from their group), so the inline menu falls back
+// to another active game instead of pointing at a deleted one.
+func (t *currentGameTracker) forgetGames(ids []uno.GameID) {
+	if t == nil || len(ids) == 0 {
+		return
+	}
+	gone := make(map[uno.GameID]struct{}, len(ids))
+	for _, id := range ids {
+		gone[id] = struct{}{}
+	}
+	t.mu.Lock()
+	for userID, gameID := range t.byUser {
+		if _, ok := gone[gameID]; ok {
+			delete(t.byUser, userID)
+		}
+	}
+	t.mu.Unlock()
+}

@@ -50,7 +50,7 @@ func TestNovoAlwaysUsesHouseRules(t *testing.T) {
 			r := &configRepo{config: groups.Defaults(42)}
 			r.config.RankingSystem = groups.Updated
 			h.groupConfigs = r
-			h.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 42, Type: "group"}, From: &telego.User{ID: 1}, Text: strings.Replace(tt.cmd, "/newgame", "/newgame@unokamikaze", 1)})
+			h.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 42, Type: "group"}, From: &telego.User{LanguageCode: "pt-br", ID: 1}, Text: strings.Replace(tt.cmd, "/newgame", "/newgame@unokamikaze", 1)})
 			summary, err := svc.FindChatGame(t.Context(), 42)
 			if err != nil {
 				t.Fatal(err)
@@ -67,7 +67,7 @@ func TestNovoAlwaysUsesHouseRules(t *testing.T) {
 			}
 			// A later gameplay command must work even if persistence is unavailable.
 			r.err = errors.New("offline")
-			h.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 42, Type: "group"}, From: &telego.User{ID: 1}, Text: "/join@unokamikaze"})
+			h.HandleMessage(t.Context(), &telego.Message{Chat: telego.Chat{ID: 42, Type: "group"}, From: &telego.User{LanguageCode: "pt-br", ID: 1}, Text: "/join@unokamikaze"})
 			v, _ = svc.PublicView(t.Context(), summary.GameID)
 			if len(v.Players) != 1 || r.calls != 1 {
 				t.Fatal("join depended on DB")

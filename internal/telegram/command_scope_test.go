@@ -20,7 +20,7 @@ func TestBotClearsStalePerChatCommandMenuOnce(t *testing.T) {
 	update := telego.Update{UpdateID: 1, Message: &telego.Message{
 		MessageID: 1,
 		Chat:      telego.Chat{ID: -100, Type: "supergroup"},
-		From:      &telego.User{ID: 42, FirstName: "Ana"},
+		From:      &telego.User{LanguageCode: "pt-br", ID: 42, FirstName: "Ana"},
 		Text:      "hello",
 	}}
 	if !bot.processUpdate(t.Context(), update) {
@@ -34,9 +34,17 @@ func TestBotClearsStalePerChatCommandMenuOnce(t *testing.T) {
 		t.Fatalf("wrong scope: %s", got)
 	}
 
-	update.UpdateID = 2
-	update.Message.MessageID = 2
-	if !bot.processUpdate(t.Context(), update) {
+	// A fresh update/message, not a mutation of the first one: processUpdate
+	// enqueues message handling on the chat lane, so the first message may
+	// still be read asynchronously while this test runs. Reusing and mutating
+	// it here races the lane goroutine (caught by -race in CI).
+	second := telego.Update{UpdateID: 2, Message: &telego.Message{
+		MessageID: 2,
+		Chat:      telego.Chat{ID: -100, Type: "supergroup"},
+		From:      &telego.User{LanguageCode: "pt-br", ID: 42, FirstName: "Ana"},
+		Text:      "hello again",
+	}}
+	if !bot.processUpdate(t.Context(), second) {
 		t.Fatal("second message update was not accepted")
 	}
 	if len(api.DeletedCommandScopes) != 1 {
@@ -51,13 +59,13 @@ func TestBotClearsPerChatMenuForCallbackAndMyChatMember(t *testing.T) {
 	defer bot.dispatcher.Stop(time.Second)
 
 	bot.processUpdate(t.Context(), telego.Update{UpdateID: 1, CallbackQuery: &telego.CallbackQuery{
-		ID: "cb", From: telego.User{ID: 42},
+		ID: "cb", From: telego.User{LanguageCode: "pt-br", ID: 42},
 		Message: &telego.Message{MessageID: 7, Chat: telego.Chat{ID: -200, Type: "supergroup"}},
 		Data:    "x1enter_dummy",
 	}})
 	bot.processUpdate(t.Context(), telego.Update{UpdateID: 2, MyChatMember: &telego.ChatMemberUpdated{
 		Chat: telego.Chat{ID: -300, Type: "supergroup"},
-		From: telego.User{ID: 42},
+		From: telego.User{LanguageCode: "pt-br", ID: 42},
 	}})
 
 	if len(api.DeletedCommandScopes) != 2 {

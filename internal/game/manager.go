@@ -573,3 +573,75 @@ func (m *manager) skipTurn(ctx context.Context, candidate ExpiredTurn, timeout t
 	outcome.Skip = &SkipNotice{PlayerID: candidate.PlayerID, Remaining: m.policy.effectiveTimeout(timeout, entry.skipCount[candidate.PlayerID])}
 	return outcome, true
 }
+
+// migrateChat moves the active game (and retained summaries) from oldChat to
+// newChat. Lock ordering matches resetChat: entry lock first, index lock
+// second, so it cannot deadlock against Apply.
+func (m *manager) migrateChat(ctx context.Context, oldChat, newChat ChatID) bool {
+	for {
+		if ctx.Err() != nil {
+			return false
+		}
+		m.indexMu.RLock()
+		activeID, hasActive := m.byChat[oldChat]
+		record := m.byID[activeID]
+		_, newOccupied := m.byChat[newChat]
+		m.indexMu.RUnlock()
+		if newOccupied {
+			return false
+		}
+		if !hasActive || record.entry == nil {
+			// Only retained summaries to rekey, if any.
+			m.indexMu.Lock()
+			if _, occupied := m.byChat[newChat]; occupied {
+				m.indexMu.Unlock()
+				return false
+			}
+			if currentID, stillActive := m.byChat[oldChat]; stillActive && currentID != activeID {
+				m.indexMu.Unlock()
+				continue
+			}
+			moved := m.rekeySummariesLocked(oldChat, newChat)
+			m.indexMu.Unlock()
+			return moved
+		}
+		entry := record.entry
+		if !lockMutexContext(ctx, &entry.mu) {
+			return false
+		}
+		m.indexMu.Lock()
+		currentID, stillActive := m.byChat[oldChat]
+		if !stillActive || currentID != activeID {
+			m.indexMu.Unlock()
+			entry.mu.Unlock()
+			continue
+		}
+		if _, occupied := m.byChat[newChat]; occupied {
+			m.indexMu.Unlock()
+			entry.mu.Unlock()
+			return false
+		}
+		delete(m.byChat, oldChat)
+		m.byChat[newChat] = activeID
+		entry.chatID = newChat
+		m.rekeySummariesLocked(oldChat, newChat)
+		m.indexMu.Unlock()
+		entry.mu.Unlock()
+		return true
+	}
+}
+
+// rekeySummariesLocked rewrites the chat id on retained summaries. indexMu
+// must be held for writing. It reports whether anything moved.
+func (m *manager) rekeySummariesLocked(oldChat, newChat ChatID) bool {
+	moved := false
+	for id, record := range m.byID {
+		if record.summary.ChatID != oldChat {
+			continue
+		}
+		record.summary.ChatID = newChat
+		m.byID[id] = record
+		moved = true
+	}
+	return moved
+}

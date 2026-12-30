@@ -20,5 +20,5 @@
 //	    Type: uno.JoinGame, PlayerID: 1, Revision: 0,
 //	})
 //
-// See docs/v2-rules.md for policies, limits and intentionally deferred features.
+// See docs/historico/v2-rules.md for policies, limits and intentionally deferred features.
 package uno

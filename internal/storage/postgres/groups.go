@@ -20,8 +20,9 @@ func scanGroup(row scanner) (groups.Config, error) {
 }
 
 var (
-	_ groups.Repository       = (*Store)(nil)
-	_ groups.GlobalRepository = (*Store)(nil)
+	_ groups.Repository        = (*Store)(nil)
+	_ groups.GlobalRepository  = (*Store)(nil)
+	_ groups.CleanupRepository = (*Store)(nil)
 )
 
 // The no-op conflict update also returns the row under concurrent creation.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"log/slog"
 	"strings"
 	"testing"
@@ -28,7 +29,7 @@ func TestInlineHandler_EmptyQuery_ZeroOneMultipleGames(t *testing.T) {
 	// 1. Zero games
 	inlineHandler.HandleInlineQuery(ctx, &telego.InlineQuery{
 		ID:    "q1",
-		From:  telego.User{ID: 10, FirstName: "Alice"},
+		From:  telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Alice"},
 		Query: "",
 	})
 
@@ -50,7 +51,7 @@ func TestInlineHandler_EmptyQuery_ZeroOneMultipleGames(t *testing.T) {
 
 	inlineHandler.HandleInlineQuery(ctx, &telego.InlineQuery{
 		ID:    "q2",
-		From:  telego.User{ID: 10, FirstName: "Alice"},
+		From:  telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Alice"},
 		Query: "",
 	})
 
@@ -69,7 +70,7 @@ func TestInlineHandler_EmptyQuery_ZeroOneMultipleGames(t *testing.T) {
 
 	inlineHandler.HandleInlineQuery(ctx, &telego.InlineQuery{
 		ID:    "q3",
-		From:  telego.User{ID: 10, FirstName: "Alice"},
+		From:  telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Alice"},
 		Query: "",
 	})
 
@@ -111,7 +112,7 @@ func TestInlineHandler_PlayTurn_DrawAndPlayCard(t *testing.T) {
 	// Player of the turn queries inline with context g_<gameID>
 	inlineHandler.HandleInlineQuery(ctx, &telego.InlineQuery{
 		ID:    "q_turn",
-		From:  telego.User{ID: int64(currentTurnPlayer), FirstName: "CurrentPlayer"},
+		From:  telego.User{LanguageCode: "pt-br", ID: int64(currentTurnPlayer), FirstName: "CurrentPlayer"},
 		Query: "g_" + string(gameID),
 	})
 
@@ -144,17 +145,17 @@ func TestInlineHandler_PlayTurn_DrawAndPlayCard(t *testing.T) {
 	// Simulate player selecting Draw
 	inlineHandler.HandleChosenInlineResult(ctx, &telego.ChosenInlineResult{
 		ResultID:        drawToken,
-		From:            telego.User{ID: int64(currentTurnPlayer), FirstName: "CurrentPlayer"},
+		From:            telego.User{LanguageCode: "pt-br", ID: int64(currentTurnPlayer), FirstName: "CurrentPlayer"},
 		InlineMessageID: "inl_draw_msg_1",
 	})
 
 	// Wait for dispatcher chat queue to execute task
 	waitForCondition(t, "turn confirmation message", func() bool {
-		return strings.Contains(mockAPI.LastSentMessage(), "Vez de:")
+		return strings.Contains(mockAPI.LastSentMessage(), "Vez:")
 	})
 
 	lastMsg := mockAPI.LastSentMessage()
-	if !strings.Contains(lastMsg, "Vez de:") {
+	if !strings.Contains(lastMsg, "Vez:") {
 		t.Fatalf("expected turn confirmation message sent to group, got: %s", lastMsg)
 	}
 
@@ -193,7 +194,7 @@ func TestInlineHandler_StaleRevisionRejection(t *testing.T) {
 
 	inlineHandler.HandleChosenInlineResult(ctx, &telego.ChosenInlineResult{
 		ResultID:        staleToken,
-		From:            telego.User{ID: int64(currentTurn), FirstName: "CurrentPlayer"},
+		From:            telego.User{LanguageCode: "pt-br", ID: int64(currentTurn), FirstName: "CurrentPlayer"},
 		InlineMessageID: "inl_stale_1",
 	})
 
@@ -255,7 +256,7 @@ func TestInlineHandler_Pagination(t *testing.T) {
 	// Query inline for page 1
 	inlineHandler.HandleInlineQuery(ctx, &telego.InlineQuery{
 		ID:     "q_page1",
-		From:   telego.User{ID: int64(currentTurn), FirstName: "P"},
+		From:   telego.User{LanguageCode: "pt-br", ID: int64(currentTurn), FirstName: "P"},
 		Query:  "g_" + string(gameID),
 		Offset: "",
 	})
@@ -274,7 +275,7 @@ func TestInlineHandler_Pagination(t *testing.T) {
 		// Query page 2 using NextOffset
 		inlineHandler.HandleInlineQuery(ctx, &telego.InlineQuery{
 			ID:     "q_page2",
-			From:   telego.User{ID: int64(currentTurn), FirstName: "P"},
+			From:   telego.User{LanguageCode: "pt-br", ID: int64(currentTurn), FirstName: "P"},
 			Query:  "g_" + string(gameID),
 			Offset: resp1.NextOffset,
 		})
@@ -367,7 +368,7 @@ func TestInlineHandler_ChoosingColorCleanV1Layout(t *testing.T) {
 	// 1. Query inline as the color chooser
 	inlineHandler.HandleInlineQuery(ctx, &telego.InlineQuery{
 		ID:    "q_choose_color",
-		From:  telego.User{ID: int64(chooserID), FirstName: "Chooser"},
+		From:  telego.User{LanguageCode: "pt-br", ID: int64(chooserID), FirstName: "Chooser"},
 		Query: "g_" + string(gameID),
 	})
 
@@ -398,7 +399,7 @@ func TestInlineHandler_ChoosingColorCleanV1Layout(t *testing.T) {
 	}
 	inlineHandler.HandleInlineQuery(ctx, &telego.InlineQuery{
 		ID:    "q_non_chooser",
-		From:  telego.User{ID: int64(nonChooserID), FirstName: "NonChooser"},
+		From:  telego.User{LanguageCode: "pt-br", ID: int64(nonChooserID), FirstName: "NonChooser"},
 		Query: "g_" + string(gameID),
 	})
 
@@ -501,7 +502,7 @@ func TestInlineHandler_DrawTwoStackingDisplay(t *testing.T) {
 	// P2 opens inline query
 	inlineHandler.HandleInlineQuery(ctx, &telego.InlineQuery{
 		ID:    "q_p2_draw2",
-		From:  telego.User{ID: int64(p2), FirstName: "P2"},
+		From:  telego.User{LanguageCode: "pt-br", ID: int64(p2), FirstName: "P2"},
 		Query: "g_" + string(gameID),
 	})
 
@@ -584,7 +585,7 @@ func TestInlineHandler_UnoAnnouncedNoReaction(t *testing.T) {
 
 				inlineHandler.HandleChosenInlineResult(ctx, &telego.ChosenInlineResult{
 					ResultID: tok,
-					From:     telego.User{ID: int64(curr), FirstName: "UnoPlayer"},
+					From:     telego.User{LanguageCode: "pt-br", ID: int64(curr), FirstName: "UnoPlayer"},
 				})
 
 				waitForCondition(t, "UNO announcement", func() bool {
@@ -680,7 +681,7 @@ func TestInlineHandler_DynamicRevisionQuery(t *testing.T) {
 	queryWithRev := fmt.Sprintf("g_%s_%d", gameID, pub.Revision)
 	handler.HandleInlineQuery(ctx, &telego.InlineQuery{
 		ID:    "query_rev_1",
-		From:  telego.User{ID: int64(pub.CurrentTurn), FirstName: "Active"},
+		From:  telego.User{LanguageCode: "pt-br", ID: int64(pub.CurrentTurn), FirstName: "Active"},
 		Query: queryWithRev,
 	})
 
@@ -804,7 +805,7 @@ func TestInlineHandler_CallBluffSticker(t *testing.T) {
 	// Victim opens inline query
 	handler.HandleInlineQuery(ctx, &telego.InlineQuery{
 		ID:    "q_victim_bluff",
-		From:  telego.User{ID: int64(victim), FirstName: "Victim"},
+		From:  telego.User{LanguageCode: "pt-br", ID: int64(victim), FirstName: "Victim"},
 		Query: "g_" + string(gameID),
 	})
 
@@ -863,7 +864,7 @@ func TestInlineHandler_ChosenResultReleasedWhenQueueSaturated(t *testing.T) {
 	// Chosen inline result should fail to enqueue and release the token
 	accepted := inlineHandler.HandleChosenInlineResult(ctx, &telego.ChosenInlineResult{
 		ResultID: tok,
-		From:     telego.User{ID: int64(actorID), FirstName: "Player42"},
+		From:     telego.User{LanguageCode: "pt-br", ID: int64(actorID), FirstName: "Player42"},
 	})
 	close(blocker)
 
@@ -909,7 +910,7 @@ func TestRejectedPlayPostsOnlyTheGameState(t *testing.T) {
 	}
 	inlineHandler.HandleChosenInlineResult(ctx, &telego.ChosenInlineResult{
 		ResultID: token,
-		From:     telego.User{ID: int64(other), FirstName: "Other"},
+		From:     telego.User{LanguageCode: "pt-br", ID: int64(other), FirstName: "Other"},
 	})
 	waitForCondition(t, "rejection state message", func() bool {
 		return strings.Contains(api.LastSentMessage(), "🃏 Topo:")
@@ -952,7 +953,7 @@ func TestGreyStickerPostsTheGameState(t *testing.T) {
 	if view.CurrentTurn == 1 {
 		other = 2
 	}
-	results, _ := h.buildPlayerHandResults(ctx, other, gameID, "")
+	results, _ := h.buildPlayerHandResults(ctx, i18n.PT, other, gameID, "")
 	var grey *telego.InlineQueryResultCachedSticker
 	for _, result := range results {
 		if s, ok := result.(*telego.InlineQueryResultCachedSticker); ok && strings.HasPrefix(s.ID, "grey_") {
@@ -1018,7 +1019,7 @@ func TestInlineHandShowsPassControlAfterDraw(t *testing.T) {
 		if drawOut.View.CurrentTurn != actor {
 			t.Fatalf("voluntary draw passed the turn to %d", drawOut.View.CurrentTurn)
 		}
-		results, _ := h.buildPlayerHandResults(ctx, actor, gameID, "")
+		results, _ := h.buildPlayerHandResults(ctx, i18n.PT, actor, gameID, "")
 		var passToken string
 		for _, result := range results {
 			sticker, ok := result.(*telego.InlineQueryResultCachedSticker)
@@ -1057,7 +1058,7 @@ func TestInlineHandler_LogsQueryTrail(t *testing.T) {
 		slog.New(slog.NewTextHandler(&buf, nil)))
 	handler.HandleInlineQuery(context.Background(), &telego.InlineQuery{
 		ID:   "q_log_1",
-		From: telego.User{ID: 10, FirstName: "Alice"},
+		From: telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Alice"},
 	})
 
 	logs := buf.String()

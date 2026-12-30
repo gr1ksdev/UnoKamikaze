@@ -3,11 +3,13 @@ package telegram
 import (
 	"strings"
 
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/mymmrac/telego"
 )
 
 // commandID is a transport-independent name for an action. Every group and
-// private chat accepts the same English spelling; bot texts stay Portuguese.
+// private chat accepts the same English spelling; entry texts follow the
+// user's language (see internal/i18n), game texts included.
 type commandID string
 
 const (
@@ -77,32 +79,38 @@ var commandSpelling = map[commandID]string{
 	cmdSwap:          "/swap",
 }
 
-// Menu descriptions are Portuguese: only the command names are English.
-var commandDescriptions = map[commandID]string{
-	cmdNew:           "Criar uma nova partida de UNO",
-	cmdJoin:          "Entrar na partida de UNO",
-	cmdStart:         "Iniciar a partida",
-	cmdLeave:         "Sair da partida em andamento",
-	cmdClose:         "Impede novos jogadores de entrar",
-	cmdOpen:          "Permite novas entradas",
-	cmdKill:          "Cancelar a partida",
-	cmdSkip:          "Pular o turno do jogador atual",
-	cmdKick:          "Expulsar um jogador da partida",
-	cmdState:         "Ver o estado atual da partida",
-	cmdRanking:       "Ver o ranking acumulado do grupo",
-	cmdStats:         "Ver suas estatísticas no grupo",
-	cmdConfig:        "Configurar ranking e a carta 🔀 do grupo",
-	cmdImportRanking: "Importar ranking mensal legado no grupo",
-	cmdReset:         "Limpa partidas perdidas ou inacabadas",
-	cmdHelp:          "Ver comandos e instruções",
-	cmdX1New:         "Criar um duelo 1x1 no grupo",
-	cmdX1Hist:        "Ver seu histórico de duelos",
-	cmdSwap:          "Ligar/desligar a carta 🔀 globalmente (dono do bot)",
+// Menu descriptions come from the i18n catalog; command names stay
+// English in every language.
+var commandDescKeys = map[commandID]i18n.Key{
+	cmdNew:           i18n.DescNew,
+	cmdJoin:          i18n.DescJoin,
+	cmdStart:         i18n.DescStart,
+	cmdLeave:         i18n.DescLeave,
+	cmdClose:         i18n.DescClose,
+	cmdOpen:          i18n.DescOpen,
+	cmdKill:          i18n.DescKill,
+	cmdSkip:          i18n.DescSkip,
+	cmdKick:          i18n.DescKick,
+	cmdState:         i18n.DescState,
+	cmdRanking:       i18n.DescRanking,
+	cmdConfig:        i18n.DescSettings,
+	cmdImportRanking: i18n.DescImport,
+	cmdReset:         i18n.DescReset,
+	cmdHelp:          i18n.DescHelp,
+	cmdX1New:         i18n.DescX1New,
+	cmdX1Hist:        i18n.DescX1Hist,
+}
+
+func commandDescription(lang i18n.Lang, id commandID) string {
+	if key, ok := commandDescKeys[id]; ok {
+		return i18n.T(lang, key)
+	}
+	return ""
 }
 
 var groupMenuOrder = []commandID{
 	cmdNew, cmdJoin, cmdStart, cmdLeave, cmdClose, cmdOpen,
-	cmdKill, cmdSkip, cmdKick, cmdState, cmdRanking, cmdStats,
+	cmdKill, cmdSkip, cmdKick, cmdState, cmdRanking,
 	cmdConfig, cmdImportRanking, cmdReset, cmdX1New, cmdX1Hist, cmdHelp,
 }
 
@@ -118,12 +126,12 @@ func commandName(id commandID) string {
 	return string(id)
 }
 
-func commandList() []telego.BotCommand {
+func commandList(lang i18n.Lang) []telego.BotCommand {
 	commands := make([]telego.BotCommand, 0, len(groupMenuOrder))
 	for _, id := range groupMenuOrder {
 		commands = append(commands, telego.BotCommand{
 			Command:     strings.TrimPrefix(commandName(id), "/"),
-			Description: commandDescriptions[id],
+			Description: commandDescription(lang, id),
 		})
 	}
 	return commands
@@ -137,13 +145,12 @@ func groupCommandNames() []string {
 	return names
 }
 
-func privateCommandList() []telego.BotCommand {
+func privateCommandList(lang i18n.Lang) []telego.BotCommand {
 	return []telego.BotCommand{
-		{Command: "start", Description: "Conhecer o UnoKamikaze"},
-		{Command: "help", Description: "Ver comandos e instruções"},
-		{Command: "ranking", Description: "Ver seus rankings mensais"},
-		{Command: "stats", Description: "Ver suas estatísticas"},
-		{Command: "x1new", Description: "Abrir duelo 1x1 (no grupo)"},
-		{Command: "x1history", Description: "Ver seu histórico de duelos"},
+		{Command: "start", Description: i18n.T(lang, i18n.DescStartPrivate)},
+		{Command: "help", Description: commandDescription(lang, cmdHelp)},
+		{Command: "ranking", Description: i18n.T(lang, i18n.DescRankingPrivate)},
+		{Command: "x1new", Description: commandDescription(lang, cmdX1New)},
+		{Command: "x1history", Description: commandDescription(lang, cmdX1Hist)},
 	}
 }

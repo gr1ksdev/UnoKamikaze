@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/gr1ksdev/UnoKamikaze/internal/x1"
 	"github.com/mymmrac/telego"
@@ -42,16 +43,6 @@ func (t *x1Tracker) Set(id uno.GameID, chatID int64, messageID int) {
 	t.byGame[id] = x1Challenge{ChatID: chatID, MessageID: messageID}
 }
 
-func (t *x1Tracker) Get(id uno.GameID) (x1Challenge, bool) {
-	if t == nil {
-		return x1Challenge{}, false
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	c, ok := t.byGame[id]
-	return c, ok
-}
-
 func (t *x1Tracker) Delete(id uno.GameID) {
 	if t == nil {
 		return
@@ -65,41 +56,41 @@ func x1Escape(s string) string { return html.EscapeString(s) }
 
 const x1Divider = "━━━━━━━━━━"
 
-func renderX1Challenge(view game.PublicGameView) (string, *telego.InlineKeyboardMarkup) {
+func renderX1Challenge(lang i18n.Lang, view game.PublicGameView) (string, *telego.InlineKeyboardMarkup) {
 	var text strings.Builder
-	text.WriteString("⚔️ <b>Duelo 1x1</b>\n\n")
+	text.WriteString(i18n.T(lang, i18n.X1Title) + "\n\n")
 	var keyboard [][]telego.InlineKeyboardButton
 	switch len(view.Players) {
 	case 0:
-		text.WriteString("Aguardando jogadores. Toque em Entrar para participar.")
+		text.WriteString(i18n.T(lang, i18n.X1WaitingPlayers))
 		keyboard = [][]telego.InlineKeyboardButton{{
-			{Text: "Entrar", Style: telego.ButtonStylePrimary, CallbackData: "x1enter_" + string(view.GameID)},
+			{Text: i18n.T(lang, i18n.BtnX1Join), Style: telego.ButtonStylePrimary, CallbackData: "x1enter_" + string(view.GameID)},
 		}}
 	case 1:
-		text.WriteString(fmt.Sprintf("%s aguardando um adversário.", x1Escape(view.Players[0].Name)))
+		text.WriteString(i18n.T(lang, i18n.X1WaitingOpponent, x1Escape(view.Players[0].Name)))
 		keyboard = [][]telego.InlineKeyboardButton{{
-			{Text: "Entrar", Style: telego.ButtonStylePrimary, CallbackData: "x1enter_" + string(view.GameID)},
+			{Text: i18n.T(lang, i18n.BtnX1Join), Style: telego.ButtonStylePrimary, CallbackData: "x1enter_" + string(view.GameID)},
 		}}
 	default:
 		text.WriteString(fmt.Sprintf("%s x %s", x1Escape(view.Players[0].Name), x1Escape(view.Players[1].Name)))
 		keyboard = [][]telego.InlineKeyboardButton{{
-			{Text: "Jogar", Style: telego.ButtonStyleSuccess, CallbackData: "x1play_" + string(view.GameID)},
+			{Text: i18n.T(lang, i18n.BtnX1Play), Style: telego.ButtonStyleSuccess, CallbackData: "x1play_" + string(view.GameID)},
 		}}
 	}
 	return text.String(), &telego.InlineKeyboardMarkup{InlineKeyboard: keyboard}
 }
 
-func renderX1Expired() string {
-	return "⚔️ <b>Duelo 1x1</b>\n\n" + x1Divider + "\n\nDesafio expirado. Ninguém entrou a tempo."
+func renderX1Expired(lang i18n.Lang) string {
+	return i18n.T(lang, i18n.X1Title) + "\n\n" + x1Divider + "\n\n" + i18n.T(lang, i18n.X1Expired)
 }
 
-func renderX1Started(names []string) string {
-	return "⚔️ <b>Duelo 1x1</b>\n\n" + x1Divider + "\n\n🚀 Duelo iniciado!\n" + x1Escape(strings.Join(names, " x "))
+func renderX1Started(lang i18n.Lang, names []string) string {
+	return i18n.T(lang, i18n.X1Title) + "\n\n" + x1Divider + "\n\n" + i18n.T(lang, i18n.X1Started) + "\n" + x1Escape(strings.Join(names, " x "))
 }
 
-func renderX1End(pair x1.Pair) string {
+func renderX1End(lang i18n.Lang, pair x1.Pair) string {
 	var text strings.Builder
-	text.WriteString("⚔️ <b>Fim de Duelo</b>\n\n")
+	text.WriteString(i18n.T(lang, i18n.X1EndTitle) + "\n\n")
 	text.WriteString(x1Divider + "\n\n")
 	text.WriteString("<blockquote>")
 	if pair.WinsA > pair.WinsB {
@@ -125,10 +116,10 @@ func richScore(n int64, highlight bool) string {
 
 // renderX1EndRich is the approved RichText version of the end-of-duel card:
 // title, divider and a Confronto/Placar table with one player per line.
-func renderX1EndRich(pair x1.Pair) string {
+func renderX1EndRich(lang i18n.Lang, pair x1.Pair) string {
 	var text strings.Builder
-	text.WriteString("<h2>⚔️ Fim de Duelo</h2><hr/>")
-	text.WriteString(`<table bordered striped><tr><th>Confronto</th><th>Placar</th></tr>`)
+	text.WriteString("<h2>" + x1Escape(i18n.T(lang, i18n.X1EndTitleRich)) + "</h2><hr/>")
+	text.WriteString(fmt.Sprintf(`<table bordered striped><tr><th>%s</th><th>%s</th></tr>`, x1Escape(i18n.T(lang, i18n.X1MatchCol)), x1Escape(i18n.T(lang, i18n.X1ScoreCol))))
 	text.WriteString(fmt.Sprintf("<tr><td>%s</td><td align=\"center\">%s</td></tr>", x1Escape(pair.NameA), richScore(pair.WinsA, pair.WinsA > pair.WinsB)))
 	text.WriteString(fmt.Sprintf("<tr><td>%s</td><td align=\"center\">%s</td></tr>", x1Escape(pair.NameB), richScore(pair.WinsB, pair.WinsB > pair.WinsA)))
 	text.WriteString("</table>")
@@ -137,17 +128,17 @@ func renderX1EndRich(pair x1.Pair) string {
 
 // renderX1HistoryRich renders one blockquote per duel: names on the first
 // line, score below it, divider and footer at the end.
-func renderX1HistoryRich(owner string, opponents []x1.Opponent) string {
+func renderX1HistoryRich(lang i18n.Lang, owner string, opponents []x1.Opponent) string {
 	var text strings.Builder
-	text.WriteString("<h2>⚔️ Histórico de Duelos</h2><hr/>")
+	text.WriteString("<h2>" + x1Escape(i18n.T(lang, i18n.X1HistoryTitleRich)) + "</h2><hr/>")
 	for _, o := range opponents {
 		fmt.Fprintf(&text, "<blockquote>%s x %s<br/><mark><b>%d</b></mark> x %d</blockquote>",
 			x1Escape(owner), x1Escape(o.Name), o.Wins, o.Losses)
 	}
 	if len(opponents) == 0 {
-		text.WriteString("<p>Você ainda não jogou nenhum duelo.</p>")
+		text.WriteString("<p>" + x1Escape(i18n.T(lang, i18n.X1HistoryEmpty)) + "</p>")
 	}
-	text.WriteString("<hr/><footer>Seu Histórico de X1</footer>")
+	text.WriteString("<hr/><footer>" + x1Escape(i18n.T(lang, i18n.X1HistoryFooter)) + "</footer>")
 	return text.String()
 }
 
@@ -175,17 +166,17 @@ func sendX1Rich(ctx context.Context, bot BotAPI, chatID int64, rich, plain strin
 	return err
 }
 
-func renderX1History(owner string, opponents []x1.Opponent) string {
+func renderX1History(lang i18n.Lang, owner string, opponents []x1.Opponent) string {
 	var text strings.Builder
-	text.WriteString("⚔️ <b>Histórico de Duelos</b>\n\n")
+	text.WriteString(i18n.T(lang, i18n.X1HistoryTitle) + "\n\n")
 	for _, o := range opponents {
 		fmt.Fprintf(&text, "<blockquote>%s x %s\n<b>%d</b> x %d</blockquote>\n\n",
 			x1Escape(owner), x1Escape(o.Name), o.Wins, o.Losses)
 	}
 	if len(opponents) == 0 {
-		text.WriteString("Você ainda não jogou nenhum duelo.\n\n")
+		text.WriteString(i18n.T(lang, i18n.X1HistoryEmpty) + "\n\n")
 	}
-	text.WriteString(x1Divider + "\n\n<i>Seu Histórico de X1</i>")
+	text.WriteString(x1Divider + "\n\n<i>" + x1Escape(i18n.T(lang, i18n.X1HistoryFooter)) + "</i>")
 	return strings.TrimRight(text.String(), "\n")
 }
 

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 )
 
@@ -14,6 +15,7 @@ func TestAutoSkipPostsOnlyTheSkipNotice(t *testing.T) {
 	view := createStartedGame(t, svc, -101, uno.BotRules())
 	api := newMockBotAPI()
 	b := New(api, svc, nil, nil, time.Minute, nil)
+	seedSeenLanguage(b, i18n.PT, 11, 22)
 	b.SetTurnTimeout(time.Nanosecond)
 	defer b.dispatcher.Stop(time.Second)
 

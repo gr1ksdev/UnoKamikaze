@@ -1,6 +1,6 @@
 # UnoKamikaze — Estado do projeto
 
-Revisão: **2026-12-21**. Produção é a branch `main`; o desenvolvimento
+Revisão: **2026-12-29**. Produção é a branch `main`; o desenvolvimento
 acontece na `dev`. A antiga branch `v3` não existe mais — "v3" abaixo é o
 nome histórico da linha de produto (bot de Telegram puro), não uma branch.
 O workflow único `container.yml` publica `:lts`/`:latest` a partir da
@@ -10,8 +10,17 @@ Na `dev`, ainda não promovidos à `main`: lane FIFO por chat, carta de
 trocar de mão configurável (global/grupo, `/swap` do dono, migration 0018),
 rate limiter global de envios, narrador que chama decisões pelo nome,
 lobby enxuto, `/start` por jogador inscrito, pacote de fluidez (batch de
-resultados, caches com TTL, pool explícito, grito de UNO sem reação) e
-logs de diagnóstico do inline.
+resultados, caches com TTL, pool explícito, grito de UNO sem reação),
+logs de diagnóstico do inline, ranking de grupo em tabela rica
+(`/ranking` e fim de partida) e porta de entrada multilíngue: `/start`
+privado rico com foto e botões (ajuda, comandos, idioma — sem comando
+de idioma; painéis ricos editam a própria mensagem), textos de entrada
+e `/ranking` (com as estatísticas do mês recolhidas abaixo da tabela;
+`/stats` virou apelido silencioso, fora dos menus) em inglês/português/espanhol/russo pelo idioma do
+usuário (inglês é o padrão; detecção pelo Telegram a cada mensagem, só
+a escolha manual pelo botão é salva, migration 0019;
+a detecção automática é o padrão escondido, sem botão) e menus de comandos por idioma.
+Mensagens do jogo também traduzidas nos 4 idiomas (fase B, 2026-12-29).
 
 ---
 
@@ -27,7 +36,7 @@ do produto v2. Não há frontend, não há endpoints, não há segunda interface
 | Cache de avatares (`internal/media`) | removido |
 | Import de ranking legado (`internal/rankingimport`) | removido |
 | Ranking global, perfil e salas livres | removidos |
-| Dois modos (Clássico e Caseiro) | **um modo: Caseiro** |
+| Dois modos (Clássico e Regras da Casa) | **um modo: Regras da Casa** |
 | `/play`, `/privacidade`, `/dar` | removidos |
 | `g_<GameID>_<revision>` visível no campo de texto | **nada visível** |
 | Estado detalhado em toda mensagem | só a ação e `Vez de: Fulano` |
@@ -44,11 +53,11 @@ removidos, e a imagem Docker deixou de ter runtime Node.
 | Engine (`internal/uno`) | IMPLEMENTED + HOMOLOGATED | regras, invariantes, lifecycle | interno e Telegram real | copy-on-write, revisão estrita |
 | Aplicação (`internal/game`) | IMPLEMENTED + HOMOLOGATED | autorização, views, concorrência | interno e Telegram real | isolamento por partida |
 | Adapter Telegram | IMPLEMENTED + HOMOLOGATED | handlers, comandos, callbacks | Telegram real | tokens de uso único |
-| Modo Caseiro | IMPLEMENTED + HOMOLOGATED | engine, serviço, inline, renderer | Telegram real | único modo agora |
+| Regras da Casa | IMPLEMENTED + HOMOLOGATED | engine, serviço, inline, renderer | Telegram real | único modo agora |
 | Ranking Vitória/Colocação | IMPLEMENTED; N=1 PENDENTE DE HOMOLOGAÇÃO | cálculo, elegibilidade, monthly | Telegram real (N≥2) | política `completed-placements-v1`; N=1 agora pontua |
 | `/skip` | IMPLEMENTED + HOMOLOGATED | engine, serviço, comando | Telegram real | em uso |
 | `/kick` | IMPLEMENTED + HOMOLOGATED | engine, serviço, comando | Telegram real | em uso |
-| `/stats` | IMPLEMENTED + HOMOLOGATED | read, renderer, comando | Telegram real | em uso |
+| `/ranking` + estatísticas | IMPLEMENTED | tabela rica, bloco recolhível, card em código, cache file_id | pendente Telegram real | `/stats` é apelido silencioso |
 | Troca de mãos manual + bloqueio com 🚫 | IMPLEMENTED + HOMOLOGATED | engine, serviço, inline, renderer | Telegram real | vítima entrega a mão ou bloqueia; timeout troca |
 | Webhook | IMPLEMENTED + HOMOLOGATED | HTTP, secret, retry, status, dedupe | produção real | transporte de produção |
 | Polling | IMPLEMENTED + HOMOLOGATED | transporte com mocks | Telegram real | `timeout=30` |
@@ -79,9 +88,22 @@ removidos, e a imagem Docker deixou de ter runtime Node.
 
 ### Modo único
 
-O Caseiro é o único modo. O grupo não guarda mais o modo padrão e `/newgame`
+As Regras da Casa são o único modo. O grupo não guarda mais o modo padrão e `/newgame`
 ignora seus argumentos. A engine continua genérica — `ClassicRules()` e
-`BotRules()` existem para os testes.
+`BotRules()` existem para os testes. "Regras da Casa" é só o nome visível ao
+jogador (boas-vindas, ajuda, settings); por dentro o identificador continua
+`CaseiroRules()` e o valor salvo `caseiro`, sem migration de renomeação.
+
+### Saída do grupo apaga os dados do grupo
+
+Quando o bot é removido ou banido de um grupo, tudo que é do grupo é apagado:
+configuração, rankings do grupo (geral e mensal), partidas concluídas naquele
+grupo, imports de ranking, linhas de duelo do grupo, diretório de usuários do
+grupo e a partida em andamento (descartada sem gravar resultado). O histórico
+global do jogador (`player_individual_stats`, `x1_duel_stats`) é preservado.
+Rebaixamento de admin não apaga nada. Grupo que vira supergrupo não apaga:
+config, rankings e partida ativa migram para o novo `chat_id`. Se o bot
+voltar ao grupo, ele recomeça limpo e manda as boas-vindas de novo.
 
 ### Comandos em inglês, textos em português
 
@@ -115,9 +137,17 @@ sem linha de vez redundante; a janela não publica carta nem cor do 🚫.
 
 ### Card de estatísticas
 
-`/stats` posta `⏳ Gerando seu card...` respondendo ao comando e apaga essa
-mensagem quando o card chega. O card e o aviso respondem ao mesmo comando; o
-cache por `file_id` evita renderização e upload repetidos.
+O `/ranking` mostra a tabela do mês e, recolhidas abaixo dela, as
+estatísticas de quem chamou (no fim da partida, as do vencedor) num card
+desenhado em código no estilo mesa verde aprovado em 2026-12-29: 7 caixas
+por modo (Colocação: pontos/mês, partidas, vitórias, pontos por partida,
+posição média, sequência atual, último lugar; Vitória troca pontos por
+partida/posição média por não-último % e melhor sequência). Sequência é
+partidas seguidas sem ficar em último, nos dois modos. Tudo sai do
+histórico gravado (posição, participantes, pontos por partida); imports
+legados não têm posição por partida e ficam fora do card mensal. O cache
+por `file_id` evita renderização e upload repetidos; `/stats` responde o
+mesmo que `/ranking`, sem aparecer nos menus.
 
 ### Mensagens
 

@@ -80,7 +80,7 @@ func (l telegoSlogLogger) Errorf(format string, args ...any) {
 // BotAPI defines the contract for interacting with the Telegram Bot API.
 // Allows mock implementations in tests.
 type BotAPI interface {
-	GetMe(ctx context.Context) (*telego.User, error)
+	GetMe(ctx context.Context) (*telego.BotFullInfo, error)
 	GetWebhookInfo(ctx context.Context) (*telego.WebhookInfo, error)
 	SetWebhook(ctx context.Context, params *telego.SetWebhookParams) error
 	DeleteWebhook(ctx context.Context, params *telego.DeleteWebhookParams) error
@@ -91,6 +91,7 @@ type BotAPI interface {
 	UpdatesViaLongPolling(ctx context.Context, params *telego.GetUpdatesParams, options ...telego.LongPollingOption) (<-chan telego.Update, error)
 	SendMessage(ctx context.Context, params *telego.SendMessageParams) (*telego.Message, error)
 	SendRichMessage(ctx context.Context, params *telego.SendRichMessageParams) (*telego.Message, error)
+	SendRichMessageDraft(ctx context.Context, params *telego.SendRichMessageDraftParams) error
 	SendSticker(ctx context.Context, params *telego.SendStickerParams) (*telego.Message, error)
 	SendPhoto(ctx context.Context, params *telego.SendPhotoParams) (*telego.Message, error)
 	EditMessageText(ctx context.Context, params *telego.EditMessageTextParams) (*telego.Message, error)

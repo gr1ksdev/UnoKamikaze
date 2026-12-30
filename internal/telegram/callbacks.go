@@ -3,7 +3,6 @@ package telegram
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -12,12 +11,14 @@ import (
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/rankingimport"
 	"github.com/gr1ksdev/UnoKamikaze/internal/uno"
 	"github.com/mymmrac/telego"
 )
 
 type CallbackHandler struct {
+	cmd            *CommandHandler
 	bot            BotAPI
 	service        *game.Service
 	renderer       *Renderer
@@ -33,14 +34,13 @@ type CallbackHandler struct {
 	observedCache  *observedUserCache
 	ensuredChats   *sync.Map
 	botUsername    string
+	languages      LanguageStore
+	langCache      *sync.Map
+	seenLangs      *seenLanguages
 }
 
 func (h *CallbackHandler) SetGroupsService(s *groups.Service) {
 	h.groupsService = s
-}
-
-func (h *CallbackHandler) SetKnownUsers(r groups.UserRepository) {
-	h.knownUsers = r
 }
 
 func (h *CallbackHandler) getGroupsService() *groups.Service {
@@ -58,11 +58,13 @@ func NewCallbackHandler(
 		logger = slog.Default()
 	}
 	return &CallbackHandler{
-		bot:      bot,
-		service:  service,
-		renderer: renderer,
-		tokens:   tokens,
-		logger:   logger,
+		bot:       bot,
+		service:   service,
+		renderer:  renderer,
+		tokens:    tokens,
+		logger:    logger,
+		langCache: &sync.Map{},
+		seenLangs: newSeenLanguages(),
 	}
 }
 
@@ -71,6 +73,8 @@ func (h *CallbackHandler) HandleCallback(ctx context.Context, cq *telego.Callbac
 		return
 	}
 
+	// The button presser's language drives every answer and edit.
+	ctx = withLanguage(ctx, h.languageFor(ctx, &cq.From))
 	data := strings.TrimSpace(cq.Data)
 	if data == "" {
 		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
@@ -88,6 +92,14 @@ func (h *CallbackHandler) HandleCallback(ctx context.Context, cq *telego.Callbac
 	}
 
 	switch {
+	case strings.HasPrefix(data, "menu_"):
+		h.handleMenuCallback(ctx, cq, strings.TrimPrefix(data, "menu_"))
+	case strings.HasPrefix(data, "rankdel_"):
+		h.handleRankingDeleteCallback(ctx, cq, data)
+	case strings.HasPrefix(data, "rank_"):
+		h.handleRankingModeCallback(ctx, cq, strings.TrimPrefix(data, "rank_"))
+	case strings.HasPrefix(data, "lang_"):
+		h.handleLanguageCallback(ctx, cq, strings.TrimPrefix(data, "lang_"))
 	case strings.HasPrefix(data, "start_"):
 		h.handleStartCallback(ctx, cq, strings.TrimPrefix(data, "start_"))
 	case strings.HasPrefix(data, "x1enter_"):
@@ -125,17 +137,17 @@ func (h *CallbackHandler) handleStartCallback(ctx context.Context, cq *telego.Ca
 		})
 	}
 	if cq.Message == nil || cq.From.ID <= 0 {
-		answer("⚠️ Requisição inválida.", true)
+		answer(i18n.T(langFrom(ctx), i18n.ErrInvalidRequest), true)
 		return
 	}
 	chatID := game.ChatID(cq.Message.GetChat().ID)
 	view, err := h.service.PublicView(ctx, uno.GameID(gameID))
 	if err != nil || view.ChatID != chatID {
-		answer("⚠️ Partida não encontrada.", true)
+		answer(i18n.T(langFrom(ctx), i18n.ErrGameNotFound), true)
 		return
 	}
 	if view.Phase != uno.Lobby {
-		answer("⚠️ A partida já foi iniciada!", true)
+		answer(i18n.T(langFrom(ctx), i18n.ErrGameAlreadyStarted), true)
 		return
 	}
 	// Same rule as the /start command: joined players (and the owner) may
@@ -149,11 +161,11 @@ func (h *CallbackHandler) handleStartCallback(ctx context.Context, cq *telego.Ca
 		}
 	}
 	if !joined {
-		answer("⚠️ Apenas jogadores inscritos podem iniciar a partida. Use "+commandName(cmdJoin)+" para entrar.", true)
+		answer(i18n.T(langFrom(ctx), i18n.OnlyJoinedCanStart, commandName(cmdJoin)), true)
 		return
 	}
 	if len(view.Players) < 2 {
-		answer("⚠️ São necessários pelo menos 2 jogadores inscritos para iniciar.", true)
+		answer(i18n.T(langFrom(ctx), i18n.NeedTwoPlayers), true)
 		return
 	}
 
@@ -161,11 +173,11 @@ func (h *CallbackHandler) handleStartCallback(ctx context.Context, cq *telego.Ca
 	if err != nil {
 		switch {
 		case errors.Is(err, game.ErrForbidden):
-			answer("⚠️ Apenas jogadores inscritos podem iniciar a partida. Use "+commandName(cmdJoin)+" para entrar.", true)
+			answer(i18n.T(langFrom(ctx), i18n.OnlyJoinedCanStart, commandName(cmdJoin)), true)
 		case errors.Is(err, uno.ErrStaleRevision):
-			answer("⚠️ A partida mudou. Abra o estado novamente.", true)
+			answer(i18n.T(langFrom(ctx), i18n.GameChanged), true)
 		default:
-			answer("⚠️ Não foi possível iniciar a partida.", true)
+			answer(i18n.T(langFrom(ctx), i18n.ErrStartGame), true)
 		}
 		return
 	}
@@ -175,14 +187,14 @@ func (h *CallbackHandler) handleStartCallback(ctx context.Context, cq *telego.Ca
 		_, _ = h.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
 			ChatID:      telego.ChatID{ID: int64(chatID)},
 			MessageID:   cq.Message.GetMessageID(),
-			Text:        "🚀 <b>Partida iniciada!</b>",
+			Text:        i18n.T(langFrom(ctx), i18n.GameStartedTitle),
 			ParseMode:   telego.ModeHTML,
 			ReplyMarkup: &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{}},
 		})
 	}
 	// The actual game flow goes in a new message, exactly like /start.
 	sendStartFlow(ctx, h.bot, h.renderer, chatID, outcome.View)
-	answer("✅ Partida iniciada!", false)
+	answer(i18n.T(langFrom(ctx), i18n.GameStartedToast), false)
 }
 
 // handleRefreshState re-renders a game message on demand.
@@ -191,20 +203,20 @@ func (h *CallbackHandler) handleRefreshState(ctx context.Context, cq *telego.Cal
 	if err != nil {
 		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 			CallbackQueryID: cq.ID,
-			Text:            "⚠️ Partida não encontrada.",
+			Text:            i18n.T(langFrom(ctx), i18n.ErrGameNotFound),
 		})
 		return
 	}
 
 	var text string
 	if view.Phase == uno.Lobby {
-		text = h.renderer.RenderLobby(view)
+		text = h.renderer.RenderLobby(langFrom(ctx), view)
 	} else {
-		text = h.renderer.RenderPublicState(view)
+		text = h.renderer.RenderPublicState(langFrom(ctx), view)
 	}
 
 	if cq.Message != nil {
-		markup := makeGameButtons(view)
+		markup := makeGameButtons(langFrom(ctx), view)
 		if markup == nil {
 			// An explicit empty keyboard removes the buttons of a closed game.
 			markup = &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{}}
@@ -220,7 +232,7 @@ func (h *CallbackHandler) handleRefreshState(ctx context.Context, cq *telego.Cal
 
 	_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 		CallbackQueryID: cq.ID,
-		Text:            "Estado atualizado!",
+		Text:            i18n.T(langFrom(ctx), i18n.StateUpdated),
 	})
 }
 
@@ -240,11 +252,11 @@ func (h *CallbackHandler) handleGlobalSwapCallback(ctx context.Context, cq *tele
 	}
 	chat := cq.Message.GetChat()
 	if h.ownerID <= 0 || cq.From.ID != h.ownerID || chat.Type != "private" {
-		answer("⚠️ Somente o dono do bot pode alterar o padrão global.", true)
+		answer(i18n.T(langFrom(ctx), i18n.OnlyOwnerGlobal), true)
 		return
 	}
 	if h.globalSettings == nil {
-		answer("❌ Configuração global não disponível no momento.", true)
+		answer(i18n.T(langFrom(ctx), i18n.ErrGlobalConfigUnavailable), true)
 		return
 	}
 	var target bool
@@ -254,27 +266,23 @@ func (h *CallbackHandler) handleGlobalSwapCallback(ctx context.Context, cq *tele
 	case "gswap_off":
 		target = false
 	default:
-		answer("⚠️ Requisição inválida.", true)
+		answer(i18n.T(langFrom(ctx), i18n.ErrInvalidRequest), true)
 		return
 	}
 	globalOn, err := h.globalSettings.SetGlobalSwapHands(ctx, target)
 	if err != nil {
 		h.logger.WarnContext(ctx, "failed to set global swap hands", "error", err)
-		answer("❌ Não foi possível alterar o padrão global.", true)
+		answer(i18n.T(langFrom(ctx), i18n.ErrChangeGlobal), true)
 		return
 	}
 	_, _ = h.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
 		ChatID:      telego.ChatID{ID: chat.ID},
 		MessageID:   cq.Message.GetMessageID(),
-		Text:        RenderGlobalSwapConfig(globalOn),
+		Text:        RenderGlobalSwapConfig(langFrom(ctx), globalOn),
 		ParseMode:   telego.ModeHTML,
-		ReplyMarkup: makeGlobalSwapButtons(globalOn),
+		ReplyMarkup: makeGlobalSwapButtons(langFrom(ctx), globalOn),
 	})
-	state := "ligada"
-	if !globalOn {
-		state = "desligada"
-	}
-	answer(fmt.Sprintf("Carta 🔀 %s globalmente.", state), false)
+	answer(i18n.T(langFrom(ctx), i18n.SwapGlobalToast, swapStateWord(langFrom(ctx), globalOn)), false)
 }
 
 func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.CallbackQuery, data string) {
@@ -290,7 +298,7 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 	if len(parts) < 3 {
 		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 			CallbackQueryID: cq.ID,
-			Text:            "⚠️ Requisição inválida.",
+			Text:            i18n.T(langFrom(ctx), i18n.ErrInvalidRequest),
 			ShowAlert:       true,
 		})
 		return
@@ -305,7 +313,7 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 		if len(parts) != 3 {
 			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 				CallbackQueryID: cq.ID,
-				Text:            "⚠️ Requisição inválida.",
+				Text:            i18n.T(langFrom(ctx), i18n.ErrInvalidRequest),
 				ShowAlert:       true,
 			})
 			return
@@ -315,7 +323,7 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 		if len(parts) != 4 {
 			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 				CallbackQueryID: cq.ID,
-				Text:            "⚠️ Requisição inválida.",
+				Text:            i18n.T(langFrom(ctx), i18n.ErrInvalidRequest),
 				ShowAlert:       true,
 			})
 			return
@@ -325,7 +333,7 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 	default:
 		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 			CallbackQueryID: cq.ID,
-			Text:            "⚠️ Requisição inválida.",
+			Text:            i18n.T(langFrom(ctx), i18n.ErrInvalidRequest),
 			ShowAlert:       true,
 		})
 		return
@@ -335,7 +343,7 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 	if err != nil || targetChatID == 0 || targetChatID != msgChatID {
 		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 			CallbackQueryID: cq.ID,
-			Text:            "⚠️ Requisição inválida.",
+			Text:            i18n.T(langFrom(ctx), i18n.ErrInvalidRequest),
 			ShowAlert:       true,
 		})
 		return
@@ -345,7 +353,7 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 	if svc == nil {
 		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 			CallbackQueryID: cq.ID,
-			Text:            "❌ Configuração não disponível no momento.",
+			Text:            i18n.T(langFrom(ctx), i18n.ErrConfigUnavailable),
 			ShowAlert:       true,
 		})
 		return
@@ -373,14 +381,14 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 		if err != nil || !allowed {
 			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 				CallbackQueryID: cq.ID,
-				Text:            "⚠️ Somente administradores ou quem adicionou o bot pode alterar esta configuração.",
+				Text:            i18n.T(langFrom(ctx), i18n.OnlyAdminsConfig),
 				ShowAlert:       true,
 			})
 			return
 		}
 
-		text := h.renderer.RenderGroupConfig(cfg, globalSwapHands(ctx, h.globalSettings, h.logger))
-		buttons := makeGroupConfigButtons(cfg)
+		text := h.renderer.RenderGroupConfig(langFrom(ctx), cfg, globalSwapHands(ctx, h.globalSettings, h.logger))
+		buttons := makeGroupConfigButtons(langFrom(ctx), cfg)
 		_, _ = h.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
 			ChatID:      telego.ChatID{ID: targetChatID},
 			MessageID:   messageID,
@@ -398,14 +406,14 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 		switch actionArg {
 		case "legacy":
 			targetRank = groups.Legacy
-			rankName = "Vitória"
+			rankName = i18n.T(langFrom(ctx), i18n.RankingVictoryName)
 		case "updated":
 			targetRank = groups.Updated
-			rankName = "Colocação"
+			rankName = i18n.T(langFrom(ctx), i18n.RankingPlacementName)
 		default:
 			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 				CallbackQueryID: cq.ID,
-				Text:            "⚠️ Sistema de ranking inválido.",
+				Text:            i18n.T(langFrom(ctx), i18n.RankingSystemInvalid),
 				ShowAlert:       true,
 			})
 			return
@@ -415,7 +423,7 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 		if errors.Is(err, groups.ErrForbidden) {
 			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 				CallbackQueryID: cq.ID,
-				Text:            "⚠️ Somente administradores ou quem adicionou o bot pode alterar esta configuração.",
+				Text:            i18n.T(langFrom(ctx), i18n.OnlyAdminsConfig),
 				ShowAlert:       true,
 			})
 			return
@@ -423,7 +431,7 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 		if errors.Is(err, groups.ErrNeedsProductDecision) {
 			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 				CallbackQueryID: cq.ID,
-				Text:            "⚠️ Não é possível alterar o sistema de ranking em um grupo com pontuações já acumuladas no sistema anterior.",
+				Text:            i18n.T(langFrom(ctx), i18n.RankingSystemLocked),
 				ShowAlert:       true,
 			})
 			return
@@ -431,14 +439,14 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 		if err != nil {
 			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 				CallbackQueryID: cq.ID,
-				Text:            "❌ Não foi possível alterar a configuração.",
+				Text:            i18n.T(langFrom(ctx), i18n.ErrChangeConfig),
 				ShowAlert:       true,
 			})
 			return
 		}
 
-		text := h.renderer.RenderGroupConfig(cfg, globalSwapHands(ctx, h.globalSettings, h.logger))
-		buttons := makeGroupConfigButtons(cfg)
+		text := h.renderer.RenderGroupConfig(langFrom(ctx), cfg, globalSwapHands(ctx, h.globalSettings, h.logger))
+		buttons := makeGroupConfigButtons(langFrom(ctx), cfg)
 		_, _ = h.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
 			ChatID:      telego.ChatID{ID: targetChatID},
 			MessageID:   messageID,
@@ -448,7 +456,7 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 		})
 		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 			CallbackQueryID: cq.ID,
-			Text:            fmt.Sprintf("Sistema de ranking alterado para %s.", rankName),
+			Text:            i18n.T(langFrom(ctx), i18n.RankingSystemChanged, rankName),
 		})
 
 	case "swap":
@@ -456,7 +464,7 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 		if !setting.Valid() {
 			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 				CallbackQueryID: cq.ID,
-				Text:            "⚠️ Opção inválida para a carta 🔀.",
+				Text:            i18n.T(langFrom(ctx), i18n.SwapOptionInvalid),
 				ShowAlert:       true,
 			})
 			return
@@ -466,7 +474,7 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 		if errors.Is(err, groups.ErrForbidden) {
 			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 				CallbackQueryID: cq.ID,
-				Text:            "⚠️ Somente administradores ou quem adicionou o bot pode alterar esta configuração.",
+				Text:            i18n.T(langFrom(ctx), i18n.OnlyAdminsConfig),
 				ShowAlert:       true,
 			})
 			return
@@ -474,15 +482,15 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 		if err != nil {
 			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 				CallbackQueryID: cq.ID,
-				Text:            "❌ Não foi possível alterar a configuração.",
+				Text:            i18n.T(langFrom(ctx), i18n.ErrChangeConfig),
 				ShowAlert:       true,
 			})
 			return
 		}
 
 		globalOn := globalSwapHands(ctx, h.globalSettings, h.logger)
-		text := h.renderer.RenderGroupConfig(cfg, globalOn)
-		buttons := makeGroupConfigButtons(cfg)
+		text := h.renderer.RenderGroupConfig(langFrom(ctx), cfg, globalOn)
+		buttons := makeGroupConfigButtons(langFrom(ctx), cfg)
 		_, _ = h.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
 			ChatID:      telego.ChatID{ID: targetChatID},
 			MessageID:   messageID,
@@ -490,13 +498,9 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 			ParseMode:   telego.ModeHTML,
 			ReplyMarkup: buttons,
 		})
-		effective := "desligada"
-		if cfg.SwapHands.Resolve(globalOn) {
-			effective = "ligada"
-		}
 		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 			CallbackQueryID: cq.ID,
-			Text:            fmt.Sprintf("Carta 🔀 %s nas próximas partidas deste grupo.", effective),
+			Text:            i18n.T(langFrom(ctx), i18n.SwapNextGames, swapStateWord(langFrom(ctx), cfg.SwapHands.Resolve(globalOn))),
 		})
 
 	}
@@ -515,22 +519,22 @@ func (h *CallbackHandler) answerX1(ctx context.Context, cq *telego.CallbackQuery
 // every other action in that group.
 func (h *CallbackHandler) handleX1Enter(ctx context.Context, cq *telego.CallbackQuery, rawID string) {
 	if cq == nil || cq.Message == nil || cq.From.ID <= 0 {
-		h.answerX1(ctx, cq, "⚠️ Requisição inválida.", true)
+		h.answerX1(ctx, cq, i18n.T(langFrom(ctx), i18n.ErrInvalidRequest), true)
 		return
 	}
 	id := uno.GameID(rawID)
 	chatID := game.ChatID(cq.Message.GetChat().ID)
 	view, err := h.service.PublicView(ctx, id)
 	if err != nil || view.ChatID != chatID || view.Kind != game.KindX1 {
-		h.answerX1(ctx, cq, "⚠️ Duelo não encontrado.", true)
+		h.answerX1(ctx, cq, i18n.T(langFrom(ctx), i18n.ErrDuelNotFound), true)
 		return
 	}
 	if view.Phase != uno.Lobby {
-		h.answerX1(ctx, cq, "⚠️ O duelo já foi iniciado.", true)
+		h.answerX1(ctx, cq, i18n.T(langFrom(ctx), i18n.ErrDuelStarted), true)
 		return
 	}
 	if len(view.Players) >= 2 {
-		h.answerX1(ctx, cq, "⚠️ O duelo já tem 2 jogadores.", true)
+		h.answerX1(ctx, cq, i18n.T(langFrom(ctx), i18n.ErrDuelFull), true)
 		return
 	}
 	actor := game.Actor{PlayerID: uno.PlayerID(cq.From.ID), ChatID: chatID}
@@ -539,13 +543,13 @@ func (h *CallbackHandler) handleX1Enter(ctx context.Context, cq *telego.Callback
 	h.renderer.userCache.Put(actor.PlayerID, cq.From.FirstName, cq.From.Username)
 	games, err := h.service.FindPlayerGames(ctx, actor)
 	if err != nil || len(games) > 0 {
-		h.answerX1(ctx, cq, "⚠️ Você já tem uma partida em andamento. Encerre-a antes de entrar em um duelo.", true)
+		h.answerX1(ctx, cq, i18n.T(langFrom(ctx), i18n.ErrAlreadyInGameJoinDuel), true)
 		return
 	}
 	_ = h.service.ObservePlayer(ctx, actor, id, observedName(cq.From), cq.From.Username)
 	outcome, err := h.service.Apply(ctx, actor, id, uno.Action{Type: uno.JoinGame, PlayerID: actor.PlayerID, Revision: view.Revision})
 	if err != nil {
-		h.answerX1(ctx, cq, "⚠️ Não foi possível entrar no duelo.", true)
+		h.answerX1(ctx, cq, i18n.T(langFrom(ctx), i18n.ErrJoinDuel), true)
 		return
 	}
 	h.current.Set(actor.PlayerID, id)
@@ -555,30 +559,30 @@ func (h *CallbackHandler) handleX1Enter(ctx context.Context, cq *telego.Callback
 		}
 	}
 	h.refreshX1Challenge(ctx, cq, chatID, id, outcome.View)
-	h.answerX1(ctx, cq, "✅ Você entrou no duelo!", false)
+	h.answerX1(ctx, cq, i18n.T(langFrom(ctx), i18n.JoinedDuel), false)
 }
 
 // handleX1Play starts the duel. Any member of the group may press the button;
 // the engine still requires two registered players.
 func (h *CallbackHandler) handleX1Play(ctx context.Context, cq *telego.CallbackQuery, rawID string) {
 	if cq == nil || cq.Message == nil || cq.From.ID <= 0 {
-		h.answerX1(ctx, cq, "⚠️ Requisição inválida.", true)
+		h.answerX1(ctx, cq, i18n.T(langFrom(ctx), i18n.ErrInvalidRequest), true)
 		return
 	}
 	id := uno.GameID(rawID)
 	chatID := game.ChatID(cq.Message.GetChat().ID)
 	view, err := h.service.PublicView(ctx, id)
 	if err != nil || view.ChatID != chatID || view.Kind != game.KindX1 || view.Phase != uno.Lobby {
-		h.answerX1(ctx, cq, "⚠️ Duelo não encontrado.", true)
+		h.answerX1(ctx, cq, i18n.T(langFrom(ctx), i18n.ErrDuelNotFound), true)
 		return
 	}
 	if len(view.Players) < 2 {
-		h.answerX1(ctx, cq, "⚠️ São necessários 2 jogadores.", true)
+		h.answerX1(ctx, cq, i18n.T(langFrom(ctx), i18n.ErrDuelNeedTwo), true)
 		return
 	}
 	outcome, err := startGame(ctx, h.service, h.bot, uno.PlayerID(cq.From.ID), chatID, id, view.Revision)
 	if err != nil {
-		h.answerX1(ctx, cq, "⚠️ Não foi possível iniciar o duelo.", true)
+		h.answerX1(ctx, cq, i18n.T(langFrom(ctx), i18n.ErrStartDuel), true)
 		return
 	}
 	names := make([]string, 0, len(outcome.View.Players))
@@ -586,14 +590,14 @@ func (h *CallbackHandler) handleX1Play(ctx context.Context, cq *telego.CallbackQ
 		names = append(names, p.Name)
 		h.current.Set(p.ID, id)
 	}
-	editX1Message(ctx, h.bot, int64(chatID), cq.Message.GetMessageID(), renderX1Started(names))
+	editX1Message(ctx, h.bot, int64(chatID), cq.Message.GetMessageID(), renderX1Started(langFrom(ctx), names))
 	h.x1Tracker.Delete(id)
 	sendStartFlow(ctx, h.bot, h.renderer, chatID, outcome.View)
-	h.answerX1(ctx, cq, "✅ Duelo iniciado!", false)
+	h.answerX1(ctx, cq, i18n.T(langFrom(ctx), i18n.DuelStartedToast), false)
 }
 
 func (h *CallbackHandler) refreshX1Challenge(ctx context.Context, cq *telego.CallbackQuery, chatID game.ChatID, id uno.GameID, view game.PublicGameView) {
-	text, markup := renderX1Challenge(view)
+	text, markup := renderX1Challenge(langFrom(ctx), view)
 	_, _ = h.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
 		ChatID:      telego.ChatID{ID: int64(chatID)},
 		MessageID:   cq.Message.GetMessageID(),

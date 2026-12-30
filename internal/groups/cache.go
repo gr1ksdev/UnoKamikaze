@@ -44,16 +44,23 @@ type CachedRepository struct {
 	ttl    time.Duration
 	now    func() time.Time
 
-	mu          sync.Mutex
-	configs     map[int64]cachedConfig
-	titles      map[int64]string
+	mu      sync.Mutex
+	configs map[int64]cachedConfig
+	titles  map[int64]string
+	// removed tombstones chats the bot was removed from. A queued command
+	// or a late title observation for such a chat must not recreate the
+	// group row the cleanup just deleted; reads fall back to defaults and
+	// writes become no-ops until the bot rejoins and ClearGroupRemoval
+	// lifts the tombstone.
+	removed     map[int64]struct{}
 	globalCache cachedGlobal
 	maxEntries  int
 }
 
 var (
-	_ Repository       = (*CachedRepository)(nil)
-	_ GlobalRepository = (*CachedRepository)(nil)
+	_ Repository        = (*CachedRepository)(nil)
+	_ GlobalRepository  = (*CachedRepository)(nil)
+	_ CleanupRepository = (*CachedRepository)(nil)
 )
 
 // NewCachedRepository wraps repo with DefaultCacheTTL. When repo also
@@ -69,6 +76,7 @@ func newCachedRepository(repo Repository, ttl time.Duration, now func() time.Tim
 		now:        now,
 		configs:    make(map[int64]cachedConfig),
 		titles:     make(map[int64]string),
+		removed:    make(map[int64]struct{}),
 		maxEntries: maxCachedGroups,
 	}
 	if global, ok := repo.(GlobalRepository); ok {
@@ -77,8 +85,19 @@ func newCachedRepository(repo Repository, ttl time.Duration, now func() time.Tim
 	return c
 }
 
+func (c *CachedRepository) isRemoved(chatID int64) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.removed[chatID]
+	return ok
+}
+
 func (c *CachedRepository) storeConfig(config Config) {
 	c.mu.Lock()
+	if _, gone := c.removed[config.ChatID]; gone {
+		c.mu.Unlock()
+		return
+	}
 	if _, ok := c.configs[config.ChatID]; !ok && len(c.configs) >= c.maxEntries {
 		c.pruneConfigsLocked()
 	}
@@ -116,6 +135,9 @@ func (c *CachedRepository) pruneTitlesLocked() {
 }
 
 func (c *CachedRepository) GetOrCreateGroupConfig(ctx context.Context, chatID int64) (Config, error) {
+	if c.isRemoved(chatID) {
+		return Defaults(chatID), nil
+	}
 	c.mu.Lock()
 	if entry, ok := c.configs[chatID]; ok && c.now().Before(entry.expires) {
 		c.mu.Unlock()
@@ -127,11 +149,19 @@ func (c *CachedRepository) GetOrCreateGroupConfig(ctx context.Context, chatID in
 	if err != nil {
 		return Config{}, err
 	}
+	if c.isRemoved(chatID) {
+		// Removal landed while the read was in flight; do not resurrect
+		// the group in cache (storeConfig also refuses) or in replies.
+		return Defaults(chatID), nil
+	}
 	c.storeConfig(config)
 	return config, nil
 }
 
 func (c *CachedRepository) SetRankingSystem(ctx context.Context, chatID int64, system RankingSystem) (Config, error) {
+	if c.isRemoved(chatID) {
+		return Defaults(chatID), nil
+	}
 	config, err := c.repo.SetRankingSystem(ctx, chatID, system)
 	if err != nil {
 		return Config{}, err
@@ -141,6 +171,9 @@ func (c *CachedRepository) SetRankingSystem(ctx context.Context, chatID int64, s
 }
 
 func (c *CachedRepository) SetSwapHands(ctx context.Context, chatID int64, setting SwapHandsSetting) (Config, error) {
+	if c.isRemoved(chatID) {
+		return Defaults(chatID), nil
+	}
 	config, err := c.repo.SetSwapHands(ctx, chatID, setting)
 	if err != nil {
 		return Config{}, err
@@ -150,6 +183,9 @@ func (c *CachedRepository) SetSwapHands(ctx context.Context, chatID int64, setti
 }
 
 func (c *CachedRepository) SetInstalledBy(ctx context.Context, chatID, installerID int64) (Config, error) {
+	if c.isRemoved(chatID) {
+		return Defaults(chatID), nil
+	}
 	config, err := c.repo.SetInstalledBy(ctx, chatID, installerID)
 	if err != nil {
 		return Config{}, err
@@ -163,7 +199,7 @@ func (c *CachedRepository) SetInstalledBy(ctx context.Context, chatID, installer
 // creates the group row the same way the uncached upsert did.
 func (c *CachedRepository) ObserveGroupTitle(ctx context.Context, chatID int64, title string) error {
 	title = strings.TrimSpace(title)
-	if chatID == 0 || title == "" {
+	if chatID == 0 || title == "" || c.isRemoved(chatID) {
 		return nil
 	}
 	c.mu.Lock()
@@ -220,4 +256,65 @@ func (c *CachedRepository) SetGlobalSwapHands(ctx context.Context, enabled bool)
 	c.globalCache = cachedGlobal{enabled: stored, expires: c.now().Add(c.ttl), set: true}
 	c.mu.Unlock()
 	return stored, nil
+}
+
+// DeleteGroupData delegates the row deletion to the wrapped repository and
+// evicts the group's in-memory entries. The tombstone is set even when the
+// deletion fails, so late writes cannot recreate rows while the caller
+// retries or logs the failure for a later sweep.
+func (c *CachedRepository) DeleteGroupData(ctx context.Context, chatID int64) (GroupDataCounts, error) {
+	c.mu.Lock()
+	delete(c.configs, chatID)
+	delete(c.titles, chatID)
+	if _, ok := c.removed[chatID]; !ok && len(c.removed) >= c.maxEntries {
+		for id := range c.removed {
+			if len(c.removed) <= c.maxEntries/2 {
+				break
+			}
+			delete(c.removed, id)
+		}
+	}
+	c.removed[chatID] = struct{}{}
+	c.mu.Unlock()
+
+	cleanup, ok := c.repo.(CleanupRepository)
+	if !ok {
+		return GroupDataCounts{}, ErrInvalid
+	}
+	return cleanup.DeleteGroupData(ctx, chatID)
+}
+
+// MigrateGroupData delegates the row move and rekeys the in-memory entries
+// to the new chat id. The old id is tombstoned so a late write addressed to
+// it cannot recreate the group under the dead id.
+func (c *CachedRepository) MigrateGroupData(ctx context.Context, oldChatID, newChatID int64) (GroupDataCounts, error) {
+	cleanup, ok := c.repo.(CleanupRepository)
+	if !ok {
+		return GroupDataCounts{}, ErrInvalid
+	}
+	counts, err := cleanup.MigrateGroupData(ctx, oldChatID, newChatID)
+	if err != nil {
+		return counts, err
+	}
+	c.mu.Lock()
+	if entry, ok := c.configs[oldChatID]; ok {
+		entry.config.ChatID = newChatID
+		c.configs[newChatID] = entry
+		delete(c.configs, oldChatID)
+	}
+	if title, ok := c.titles[oldChatID]; ok {
+		c.titles[newChatID] = title
+		delete(c.titles, oldChatID)
+	}
+	delete(c.removed, newChatID)
+	c.removed[oldChatID] = struct{}{}
+	c.mu.Unlock()
+	return counts, nil
+}
+
+// ClearGroupRemoval lifts the tombstone when the bot (re)joins the group.
+func (c *CachedRepository) ClearGroupRemoval(_ context.Context, chatID int64) {
+	c.mu.Lock()
+	delete(c.removed, chatID)
+	c.mu.Unlock()
 }

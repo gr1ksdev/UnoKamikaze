@@ -94,6 +94,6 @@ func (h *CommandHandler) handleDebugCommand(ctx context.Context, msg *telego.Mes
 		return true
 	}
 	h.renderer.userCache.Put(uno.PlayerID(target.ID), target.FirstName, target.Username)
-	h.reply(ctx, msg.Chat.ID, fmt.Sprintf("🃏 %s recebeu <b>%s</b>.", h.renderer.PlayerLink(uno.PlayerID(target.ID), outcome.View), CardRepr(card)), makeGameButtons(outcome.View))
+	h.reply(ctx, msg.Chat.ID, fmt.Sprintf("🃏 %s recebeu <b>%s</b>.", h.renderer.PlayerLink(langFrom(ctx), uno.PlayerID(target.ID), outcome.View), CardRepr(langFrom(ctx), card)), makeGameButtons(langFrom(ctx), outcome.View))
 	return true
 }

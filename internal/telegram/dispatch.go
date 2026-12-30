@@ -185,7 +185,7 @@ func (d *Dispatcher) start() {
 		go func() {
 			defer d.workersWg.Done()
 			for task := range d.readQueue {
-				if wait := time.Since(task.queuedAt); wait > statsSlowThreshold {
+				if wait := time.Since(task.queuedAt); wait > 200*time.Millisecond {
 					d.logger.Warn("slow read queue wait",
 						"chat_id", task.chatID, "wait_ms", wait.Milliseconds())
 				}

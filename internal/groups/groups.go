@@ -81,6 +81,40 @@ type GlobalRepository interface {
 	SetGlobalSwapHands(context.Context, bool) (bool, error)
 }
 
+// GroupDataCounts reports how many group-scoped rows a cleanup or migration
+// touched, per table, so the caller can log exactly what left the database.
+// Global player history (individual stats, duel ledger, global settings) is
+// never part of these counts because it is never deleted or moved.
+type GroupDataCounts struct {
+	Configs              int64
+	GroupStats           int64
+	MonthlyStats         int64
+	CompletedGames       int64
+	CompletedGamePlayers int64
+	RankingImports       int64
+	RankingImportEntries int64
+	X1Matches            int64
+	KnownGroupUsers      int64
+}
+
+// CleanupRepository is the optional side of a Repository that can erase or
+// move everything a single group owns. It is separate from Repository so
+// read/write fakes do not have to grow destructive methods they never use.
+type CleanupRepository interface {
+	// DeleteGroupData removes the group's config, its rankings, its
+	// completed-game records, its ranking imports, its duel match rows and
+	// its known-user directory. It is idempotent: deleting a group that has
+	// no rows left succeeds with zero counts.
+	DeleteGroupData(context.Context, int64) (GroupDataCounts, error)
+	// MigrateGroupData moves the same group-scoped rows from the old chat
+	// id to the new one (group upgraded to supergroup). It is idempotent:
+	// migrating a chat that no longer has rows succeeds with zero counts.
+	MigrateGroupData(context.Context, int64, int64) (GroupDataCounts, error)
+	// ClearGroupRemoval forgets that the bot was removed from the group, so
+	// a group the bot rejoins starts being observed and configured again.
+	ClearGroupRemoval(context.Context, int64)
+}
+
 var (
 	ErrForbidden            = errors.New("groups: configuration permission denied")
 	ErrInvalid              = errors.New("groups: invalid configuration")
@@ -186,4 +220,48 @@ func (s Service) ObserveGroupTitle(ctx context.Context, chatID int64, title stri
 		return nil
 	}
 	return s.Repository.ObserveGroupTitle(ctx, chatID, title)
+}
+
+func (s Service) cleanup() (CleanupRepository, error) {
+	cleanup, ok := s.Repository.(CleanupRepository)
+	if !ok {
+		return nil, ErrInvalid
+	}
+	return cleanup, nil
+}
+
+// DeleteGroupData erases everything the group owns after the bot is removed
+// from it. Global player history is preserved by construction: the cleanup
+// only touches group-scoped rows.
+func (s Service) DeleteGroupData(ctx context.Context, chatID int64) (GroupDataCounts, error) {
+	if chatID == 0 {
+		return GroupDataCounts{}, ErrInvalid
+	}
+	cleanup, err := s.cleanup()
+	if err != nil {
+		return GroupDataCounts{}, err
+	}
+	return cleanup.DeleteGroupData(ctx, chatID)
+}
+
+// MigrateGroupData moves a group's rows to its new chat id after the group
+// is upgraded to a supergroup. Nothing is deleted; the group keeps its
+// config and rankings under the new id.
+func (s Service) MigrateGroupData(ctx context.Context, oldChatID, newChatID int64) (GroupDataCounts, error) {
+	if oldChatID == 0 || newChatID == 0 || oldChatID == newChatID {
+		return GroupDataCounts{}, ErrInvalid
+	}
+	cleanup, err := s.cleanup()
+	if err != nil {
+		return GroupDataCounts{}, err
+	}
+	return cleanup.MigrateGroupData(ctx, oldChatID, newChatID)
+}
+
+// ClearGroupRemoval is called when the bot (re)joins a group so writes for
+// that chat stop being treated as leftovers from before the removal.
+func (s Service) ClearGroupRemoval(ctx context.Context, chatID int64) {
+	if cleanup, err := s.cleanup(); err == nil {
+		cleanup.ClearGroupRemoval(ctx, chatID)
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/game"
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 	"github.com/mymmrac/telego"
 )
@@ -65,9 +66,18 @@ func (b *Bot) SetFinalizer(f *game.Finalizer) { b.finalizer = f }
 func (b *Bot) NotifyCommitted(ctx context.Context, result ranking.Result) {
 	b.notifyPoints(ctx, result)
 }
-func (b *Bot) Username() string { value, _ := b.usernamePublic.Load().(string); return value }
 
+// notifyPoints is a system message: points, the ranking after them
+// and the end-of-duel card follow the winner's language.
 func (b *Bot) notifyPoints(ctx context.Context, result ranking.Result) {
+	lang := langFrom(ctx)
+	for _, p := range result.Players {
+		if p.Position == 1 {
+			lang = b.languageForID(ctx, p.UserID)
+			break
+		}
+	}
+	ctx = withLanguage(ctx, lang)
 	if result.RoomType == ranking.RoomDuel {
 		if b.x1Repo == nil || len(result.Players) < 2 {
 			return
@@ -77,22 +87,32 @@ func (b *Bot) notifyPoints(ctx context.Context, result ranking.Result) {
 			b.logger.Warn("failed to read duel standings", "game_id", result.GameID, "error", err)
 			return
 		}
-		if err := sendX1Rich(ctx, b.api, result.ChatID, renderX1EndRich(pair), renderX1End(pair), nil); err != nil {
+		if err := sendX1Rich(ctx, b.api, result.ChatID, renderX1EndRich(lang, pair), renderX1End(lang, pair), nil); err != nil {
 			b.logger.Warn("failed to send duel result", "game_id", result.GameID, "error", err)
 		}
 		return
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	_, err := b.api.SendMessage(sendCtx, &telego.SendMessageParams{ChatID: telego.ChatID{ID: result.ChatID}, Text: renderPoints(result), ParseMode: "HTML"})
+	_, err := b.api.SendMessage(sendCtx, &telego.SendMessageParams{ChatID: telego.ChatID{ID: result.ChatID}, Text: renderPoints(lang, result), ParseMode: "HTML"})
 	cancel()
 	if err != nil {
 		b.logger.Warn("failed to send committed game points", "game_id", result.GameID, "chat_id", result.ChatID, "error", err)
 	}
 	// Telegram delivery does not roll back scores or retain/requeue a DB result.
-	b.cmdHandler.handleRanking(ctx, result.ChatID)
+	// Post-match ranking is the table alone, no statistics card: the card
+	// only comes when a user asks with /ranking (Gabriel, 2026-12-29).
+	// The winner still owns the trash button.
+	var winner *rankingSubject
+	for _, p := range result.Players {
+		if p.Position == 1 {
+			winner = &rankingSubject{userID: p.UserID, name: p.DisplayName}
+			break
+		}
+	}
+	b.cmdHandler.handleRanking(ctx, result.ChatID, lang, winner, "", false)
 }
 
-func renderPoints(result ranking.Result) string {
+func renderPoints(lang i18n.Lang, result ranking.Result) string {
 	r := result.Clone()
 	// Placed users in placement order, then unplaced audit participants by ID.
 	// Sorting is presentation only; it never creates an abandonment placement.
@@ -115,9 +135,9 @@ func renderPoints(result ranking.Result) string {
 		return 0
 	})
 	var text strings.Builder
-	text.WriteString("🏁 Partida encerrada\n")
+	text.WriteString(i18n.T(lang, i18n.PointsTitle) + "\n")
 	if r.FinishReason == "departure" {
-		text.WriteString("Motivo: desistência de jogadores.\n")
+		text.WriteString(i18n.T(lang, i18n.PointsDeparture) + "\n")
 	}
 	text.WriteByte('\n')
 	for i, p := range r.Players {
@@ -125,9 +145,9 @@ func renderPoints(result ranking.Result) string {
 			text.WriteByte('\n')
 		}
 		if !p.Eligible() {
-			fmt.Fprintf(&text, "%s · fora do ranking", rankingName(p.DisplayName, p.UserID))
+			text.WriteString(i18n.T(lang, i18n.PointsOutOfRanking, rankingName(p.DisplayName, p.UserID)))
 		} else {
-			fmt.Fprintf(&text, "%s %s · +%s", placementLabel(p.Position), rankingName(p.DisplayName, p.UserID), ranking.FormatScore(r.RankingSystem, p.Score))
+			fmt.Fprintf(&text, "%s %s · +%s", placementLabel(p.Position), rankingName(p.DisplayName, p.UserID), formatScoreLang(lang, r.RankingSystem, p.Score))
 		}
 	}
 	return text.String()

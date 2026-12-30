@@ -1,8 +1,8 @@
 # UnoKamikaze V2 — engine (Milestone 1)
 
-## V3 — modo Caseiro único (2026-11-16)
+## V3 — Regras da Casa (modo único) (2026-11-16)
 
-O Caseiro é o único modo do produto. O grupo não guarda mais um modo padrão e
+As Regras da Casa são o único modo do produto. O grupo não guarda mais um modo padrão e
 `/newgame` ignora seus argumentos. A engine continua expondo `ClassicRules()` e
 `BotRules()` para os testes; apenas a superfície de produto colapsa.
 
@@ -61,17 +61,17 @@ saída. Quem está decidindo em `ChoosingPlayer`, `ChoosingColor` ou
 (sem transferência nem penalidade do +4 ainda não resolvida), a cor anterior
 é mantida e a vez passa ao próximo jogador.
 
-## Atualização — apresentação e empilhamento Caseiro (2026-09-25)
+## Atualização — apresentação e empilhamento das Regras da Casa (2026-09-25)
 
 - O estado público do Telegram indica a direção somente pelas setas entre os
   jogadores. A linha textual `Direção: ...` foi removida por ser redundante.
-- No modo Caseiro, um `+4` **pode** responder a outro `+4` pendente, qualquer
+- No Regras da Casa, um `+4` **pode** responder a outro `+4` pendente, qualquer
   que seja a cor escolhida. A carta só aparece como indisponível se o jogador
   estiver resolvendo uma escolha de cor.
-- As respostas cruzadas do Caseiro permanecem: `+2 → +4` acumula seis cartas e
+- As respostas cruzadas das Regras da Casa permanecem: `+2 → +4` acumula seis cartas e
   um `+2` da cor escolhida pode responder a um `+4`.
 
-## Atualização — Trocar cartas no Caseiro (2026-09-28)
+## Atualização — Trocar cartas nas Regras da Casa (2026-09-28)
 
 Esta seção descreve a feature atual da V2; as seções da Milestone 1 abaixo
 registram o contrato inicial e não substituem as regras atuais dos modos do bot.
@@ -92,7 +92,7 @@ registram o contrato inicial e não substituem as regras atuais dos modos do bot
   continuar, mantém a cor anterior. (Desde 2026-11-30, Wild/+4 também podem
   terminar a partida — ver "terminar com coringa" acima.)
 - Continua proibida sobre coringa (incluindo outra troca), sob penalidades e como
-  carta inicial da mesa. Continua exclusiva do Caseiro na configuração do bot.
+  carta inicial da mesa. Continua exclusiva das Regras da Casa na configuração do bot.
 - UNO é anunciado ao resolver a cor: para ambos que ficarem com uma carta na troca,
   ou para o autor que mantiver uma carta. Não há anúncio provisório no descarte.
 - Enquanto escolhe, o autor não pode jogar, comprar, passar ou sair. Demais saídas

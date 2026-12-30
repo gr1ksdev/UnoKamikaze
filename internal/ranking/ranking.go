@@ -44,6 +44,20 @@ var ErrNeedsProductDecision = errors.New("ranking: scoring policy requires produ
 // player the maximum: with n=1 the linear formula has no denominator, so the
 // top award is used instead of dividing by zero.
 func Score(system groups.RankingSystem, n, position int) (Units, error) {
+	return scoreBase(system, n, position, 500)
+}
+
+// scoreForPolicy validates historical results under the base they were
+// scored with: V1 Colocação was base 10, V2 is base 5 (Gabriel,
+// 2026-12-29). Vitória never changed.
+func scoreForPolicy(policy string, system groups.RankingSystem, n, position int) (Units, error) {
+	if policy == PlacementPolicyV1 {
+		return scoreBase(system, n, position, 1000)
+	}
+	return Score(system, n, position)
+}
+
+func scoreBase(system groups.RankingSystem, n, position int, base int64) (Units, error) {
 	if !system.Valid() || n < 1 || n > 1000000 || position < 1 || position > n {
 		return 0, ErrInvalid
 	}
@@ -51,7 +65,7 @@ func Score(system groups.RankingSystem, n, position int) (Units, error) {
 		if system == groups.Legacy {
 			return 100, nil
 		}
-		return 1000, nil
+		return Units(base), nil
 	}
 	if system == groups.Legacy {
 		if position < n {
@@ -59,7 +73,7 @@ func Score(system groups.RankingSystem, n, position int) (Units, error) {
 		}
 		return 0, nil
 	}
-	numerator := int64(1000) * int64(n-position)
+	numerator := base * int64(n-position)
 	denominator := int64(n - 1)
 	q, r := numerator/denominator, numerator%denominator
 	if r*2 >= denominator {
@@ -153,7 +167,7 @@ func (r Result) Validate() error {
 	if r.FinishReason != "completed" && r.FinishReason != "departure" {
 		return ErrInvalid
 	}
-	if r.PolicyVersion != "" && r.PolicyVersion != PlacementPolicyV1 {
+	if r.PolicyVersion != "" && r.PolicyVersion != PlacementPolicyV1 && r.PolicyVersion != PlacementPolicyV2 {
 		return ErrNeedsProductDecision
 	}
 	n := r.EligibleCount()
@@ -185,7 +199,7 @@ func (r Result) Validate() error {
 		expected := Units(0)
 		if r.PolicyVersion != "" && p.Eligible() && n >= 1 {
 			var err error
-			expected, err = Score(r.RankingSystem, n, p.Position)
+			expected, err = scoreForPolicy(r.PolicyVersion, r.RankingSystem, n, p.Position)
 			if err != nil {
 				return err
 			}

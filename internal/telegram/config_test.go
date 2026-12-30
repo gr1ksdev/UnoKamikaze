@@ -19,6 +19,8 @@ type mockGroupRepo struct {
 	conflictOnRankChange bool
 	globalSwapOn         bool
 	globalErr            error
+	deletedChats         []int64
+	migratedChats        [][2]int64
 }
 
 func newMockGroupRepo() *mockGroupRepo {
@@ -115,6 +117,33 @@ func (m *mockGroupRepo) ObserveGroupTitle(ctx context.Context, chatID int64, tit
 	return nil
 }
 
+func (m *mockGroupRepo) DeleteGroupData(_ context.Context, chatID int64) (groups.GroupDataCounts, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.deletedChats = append(m.deletedChats, chatID)
+	if _, ok := m.configs[chatID]; !ok {
+		return groups.GroupDataCounts{}, nil
+	}
+	delete(m.configs, chatID)
+	return groups.GroupDataCounts{Configs: 1}, nil
+}
+
+func (m *mockGroupRepo) MigrateGroupData(_ context.Context, oldChatID, newChatID int64) (groups.GroupDataCounts, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.migratedChats = append(m.migratedChats, [2]int64{oldChatID, newChatID})
+	c, ok := m.configs[oldChatID]
+	if !ok {
+		return groups.GroupDataCounts{}, nil
+	}
+	delete(m.configs, oldChatID)
+	c.ChatID = newChatID
+	m.configs[newChatID] = c
+	return groups.GroupDataCounts{Configs: 1}, nil
+}
+
+func (m *mockGroupRepo) ClearGroupRemoval(context.Context, int64) {}
+
 type mockUserRepo struct {
 	mu        sync.Mutex
 	users     map[string]groups.KnownUser
@@ -200,7 +229,7 @@ func TestConfig_DefaultsAndNeverBlocked(t *testing.T) {
 	// User runs /newgame without ever opening /settings
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: 10, FirstName: "Player1"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Player1"},
 		Text: "/newgame@unokamikaze",
 	})
 
@@ -229,7 +258,7 @@ func TestConfig_NovoArgumentsAreIgnored(t *testing.T) {
 	for _, text := range []string{"/newgame@unokamikaze", "/newgame@unokamikaze classico", "/newgame@unokamikaze caseiro"} {
 		h.cmdHandler.HandleMessage(ctx, &telego.Message{
 			Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-			From: &telego.User{ID: 10, FirstName: "Player1"},
+			From: &telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Player1"},
 			Text: text,
 		})
 		summary, err := h.svc.FindChatGame(ctx, game.ChatID(chatID))
@@ -246,7 +275,7 @@ func TestConfig_NovoArgumentsAreIgnored(t *testing.T) {
 		}
 		h.cmdHandler.HandleMessage(ctx, &telego.Message{
 			Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-			From: &telego.User{ID: 10, FirstName: "Player1"},
+			From: &telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Player1"},
 			Text: "/kill@unokamikaze",
 		})
 	}
@@ -262,7 +291,7 @@ func TestConfig_ActiveGamePreservesSnapshotOnConfigChange(t *testing.T) {
 	h.api.ChatMembers[10] = &telego.ChatMemberAdministrator{Status: telego.MemberStatusAdministrator}
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: 10, FirstName: "Admin"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Admin"},
 		Text: "/newgame@unokamikaze",
 	})
 	summary, _ := h.svc.FindChatGame(ctx, game.ChatID(chatID))
@@ -270,7 +299,7 @@ func TestConfig_ActiveGamePreservesSnapshotOnConfigChange(t *testing.T) {
 	// While game is active in lobby or running, admin switches the ranking to Legacy
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb2",
-		From:    telego.User{ID: 10, FirstName: "Admin"},
+		From:    telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Admin"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 99},
 		Data:    fmt.Sprintf("cfg_rank_legacy_%d", chatID),
 	})
@@ -302,7 +331,7 @@ func TestConfig_AdminCanOpenAndModify(t *testing.T) {
 	// Admin runs /settings
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: adminID, FirstName: "Creator"},
+		From: &telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Creator"},
 		Text: "/settings@unokamikaze",
 	})
 
@@ -321,7 +350,7 @@ func TestConfig_AdminCanOpenAndModify(t *testing.T) {
 	// Admin clicks Legacy ranking button
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_rank",
-		From:    telego.User{ID: adminID, FirstName: "Creator"},
+		From:    telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Creator"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
 		Data:    fmt.Sprintf("cfg_rank_legacy_%d", chatID),
 	})
@@ -343,7 +372,7 @@ func TestConfig_NonAdminCannotModify(t *testing.T) {
 	// Regular user sends /settings
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: regularUserID, FirstName: "Bob"},
+		From: &telego.User{LanguageCode: "pt-br", ID: regularUserID, FirstName: "Bob"},
 		Text: "/settings@unokamikaze",
 	})
 
@@ -355,7 +384,7 @@ func TestConfig_NonAdminCannotModify(t *testing.T) {
 	// Regular user tries callback
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_unauth",
-		From:    telego.User{ID: regularUserID, FirstName: "Bob"},
+		From:    telego.User{LanguageCode: "pt-br", ID: regularUserID, FirstName: "Bob"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
 		Data:    fmt.Sprintf("cfg_rank_legacy_%d", chatID),
 	})
@@ -386,7 +415,7 @@ func TestConfig_InstallerStillMemberCanConfigure(t *testing.T) {
 	// Installer runs /settings
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: installerID, FirstName: "Installer"},
+		From: &telego.User{LanguageCode: "pt-br", ID: installerID, FirstName: "Installer"},
 		Text: "/settings@unokamikaze",
 	})
 
@@ -398,7 +427,7 @@ func TestConfig_InstallerStillMemberCanConfigure(t *testing.T) {
 	// Installer changes the ranking system
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_installer",
-		From:    telego.User{ID: installerID, FirstName: "Installer"},
+		From:    telego.User{LanguageCode: "pt-br", ID: installerID, FirstName: "Installer"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
 		Data:    fmt.Sprintf("cfg_rank_legacy_%d", chatID),
 	})
@@ -423,7 +452,7 @@ func TestConfig_InstallerLeftGroupCannotConfigure(t *testing.T) {
 
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: installerID, FirstName: "ExMember"},
+		From: &telego.User{LanguageCode: "pt-br", ID: installerID, FirstName: "ExMember"},
 		Text: "/settings@unokamikaze",
 	})
 
@@ -449,7 +478,7 @@ func TestConfig_UnknownInstallerAdminsStillWork(t *testing.T) {
 
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: adminID, FirstName: "Admin"},
+		From: &telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Admin"},
 		Text: "/settings@unokamikaze",
 	})
 
@@ -474,7 +503,7 @@ func TestConfig_CallbackRechecksAuthorization(t *testing.T) {
 
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_demoted",
-		From:    telego.User{ID: userID, FirstName: "DemotedUser"},
+		From:    telego.User{LanguageCode: "pt-br", ID: userID, FirstName: "DemotedUser"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
 		Data:    fmt.Sprintf("cfg_rank_legacy_%d", chatID),
 	})
@@ -503,7 +532,7 @@ func TestConfig_CallbackInvalidValueRejected(t *testing.T) {
 	for _, payload := range invalidPayloads {
 		h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 			ID:      "cb_inv",
-			From:    telego.User{ID: adminID},
+			From:    telego.User{LanguageCode: "pt-br", ID: adminID},
 			Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
 			Data:    payload,
 		})
@@ -525,7 +554,7 @@ func TestConfig_RankingChangeKeepsHouseMode(t *testing.T) {
 
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb2",
-		From:    telego.User{ID: adminID},
+		From:    telego.User{LanguageCode: "pt-br", ID: adminID},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
 		Data:    fmt.Sprintf("cfg_rank_legacy_%d", chatID),
 	})
@@ -536,7 +565,7 @@ func TestConfig_RankingChangeKeepsHouseMode(t *testing.T) {
 
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: adminID, FirstName: "Creator"},
+		From: &telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Creator"},
 		Text: "/newgame@unokamikaze",
 	})
 	summary, err := h.svc.FindChatGame(ctx, game.ChatID(chatID))
@@ -563,7 +592,7 @@ func TestConfig_MyChatMember_RealInstallation(t *testing.T) {
 		UpdateID: 1,
 		MyChatMember: &telego.ChatMemberUpdated{
 			Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-			From: telego.User{ID: installerID, FirstName: "InstallerUser", Username: "installer77"},
+			From: telego.User{LanguageCode: "pt-br", ID: installerID, FirstName: "InstallerUser", Username: "installer77"},
 			OldChatMember: &telego.ChatMemberLeft{
 				Status: telego.MemberStatusLeft,
 			},
@@ -590,7 +619,7 @@ func TestConfig_MyChatMember_RealInstallation(t *testing.T) {
 		t.Fatal("expected welcome message sent")
 	}
 	welcome := h.api.SentMessages[len(h.api.SentMessages)-1]
-	if !strings.Contains(welcome.Text, "Obrigado por adicionar o UnoKamikaze") {
+	if !strings.Contains(welcome.Text, "Cheguei pra jogar!") {
 		t.Fatalf("unexpected welcome text: %s", welcome.Text)
 	}
 	welcomeMarkup, ok := welcome.ReplyMarkup.(*telego.InlineKeyboardMarkup)
@@ -615,7 +644,7 @@ func TestConfig_MyChatMember_IrrelevantTransitionIgnored(t *testing.T) {
 		UpdateID: 2,
 		MyChatMember: &telego.ChatMemberUpdated{
 			Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-			From: telego.User{ID: 99, FirstName: "AdminUser"},
+			From: telego.User{LanguageCode: "pt-br", ID: 99, FirstName: "AdminUser"},
 			OldChatMember: &telego.ChatMemberMember{
 				Status: telego.MemberStatusMember,
 			},
@@ -647,7 +676,7 @@ func TestConfig_MyChatMember_ReEntryReplacesInstaller(t *testing.T) {
 		UpdateID: 3,
 		MyChatMember: &telego.ChatMemberUpdated{
 			Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-			From: telego.User{ID: 2, FirstName: "NewInstaller"},
+			From: telego.User{LanguageCode: "pt-br", ID: 2, FirstName: "NewInstaller"},
 			OldChatMember: &telego.ChatMemberBanned{
 				Status: telego.MemberStatusBanned,
 			},
@@ -685,7 +714,7 @@ func TestConfig_PersistedSurvivesRestart(t *testing.T) {
 	// New bot checks /newgame
 	newBot.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: 10, FirstName: "Player"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Player"},
 		Text: "/newgame@unokamikaze",
 	})
 
@@ -708,7 +737,7 @@ func TestConfig_KnownUserObservedAtInteractionPoints(t *testing.T) {
 	// 1. my_chat_member
 	h.cmdHandler.HandleMyChatMember(ctx, &telego.ChatMemberUpdated{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: telego.User{ID: 100, FirstName: "InstUser", Username: "inst100"},
+		From: telego.User{LanguageCode: "pt-br", ID: 100, FirstName: "InstUser", Username: "inst100"},
 		OldChatMember: &telego.ChatMemberLeft{
 			Status: telego.MemberStatusLeft,
 		},
@@ -725,7 +754,7 @@ func TestConfig_KnownUserObservedAtInteractionPoints(t *testing.T) {
 	h.api.ChatMembers[200] = &telego.ChatMemberAdministrator{Status: telego.MemberStatusAdministrator}
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: 200, FirstName: "AdminConfig", Username: "admin200"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 200, FirstName: "AdminConfig", Username: "admin200"},
 		Text: "/settings@unokamikaze",
 	})
 	key2 := fmt.Sprintf("%d:%d", chatID, 200)
@@ -736,7 +765,7 @@ func TestConfig_KnownUserObservedAtInteractionPoints(t *testing.T) {
 	// 3. Callback
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_obs",
-		From:    telego.User{ID: 300, FirstName: "CallbackUser", Username: "cb300"},
+		From:    telego.User{LanguageCode: "pt-br", ID: 300, FirstName: "CallbackUser", Username: "cb300"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
 		Data:    fmt.Sprintf("cfg_rank_legacy_%d", chatID),
 	})
@@ -765,7 +794,7 @@ func TestConfig_RankingConflictReturnsErrNeedsProductDecision(t *testing.T) {
 	// Admin tries to switch ranking to Updated
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_conflict",
-		From:    telego.User{ID: adminID, FirstName: "Owner"},
+		From:    telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Owner"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
 		Data:    fmt.Sprintf("cfg_rank_updated_%d", chatID),
 	})
@@ -795,7 +824,7 @@ func TestConfig_WelcomeButtonOpensConfig(t *testing.T) {
 	// User clicks [ ⚙️ Configurar ] from the welcome message
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_open",
-		From:    telego.User{ID: adminID, FirstName: "Owner"},
+		From:    telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Owner"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 150},
 		Data:    fmt.Sprintf("cfg_open_%d", chatID),
 	})
@@ -831,7 +860,7 @@ func TestConfig_FirstConfigInGroupWithoutExistingConfig_ObservesUser(t *testing.
 	// Admin executa /settings pela primeira vez no grupo
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: adminID, FirstName: "AdminNovo", Username: "admin_novo"},
+		From: &telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "AdminNovo", Username: "admin_novo"},
 		Text: "/settings@unokamikaze",
 	})
 
@@ -887,7 +916,7 @@ func TestConfig_FirstConfigInGroupWithoutExistingConfig_NonAdmin_ObservesUserAnd
 	// Usuário comum executa /settings pela primeira vez no grupo
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: regularUserID, FirstName: "ComumNovo", Username: "comum_novo"},
+		From: &telego.User{LanguageCode: "pt-br", ID: regularUserID, FirstName: "ComumNovo", Username: "comum_novo"},
 		Text: "/settings@unokamikaze",
 	})
 
@@ -943,7 +972,7 @@ func TestConfig_CallbackInNewlyCreatedGroup_ObservesUser(t *testing.T) {
 	// Callback de alteração do sistema de ranking acionado
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_new_group",
-		From:    telego.User{ID: adminID, FirstName: "AdminCb", Username: "admin_cb"},
+		From:    telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "AdminCb", Username: "admin_cb"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 200},
 		Data:    fmt.Sprintf("cfg_rank_legacy_%d", chatID),
 	})
@@ -989,7 +1018,7 @@ func TestConfig_DynamicCallbackUpdates(t *testing.T) {
 	// 1. Initial /settings command
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: adminID, FirstName: "Admin"},
+		From: &telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Admin"},
 		Text: "/settings@unokamikaze",
 	})
 
@@ -1017,7 +1046,7 @@ func TestConfig_DynamicCallbackUpdates(t *testing.T) {
 	// 2. Change ranking to Updated via callback
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_rank_updated",
-		From:    telego.User{ID: adminID, FirstName: "Admin"},
+		From:    telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Admin"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
 		Data:    fmt.Sprintf("cfg_rank_updated_%d", chatID),
 	})

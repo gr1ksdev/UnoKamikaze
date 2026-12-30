@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"github.com/gr1ksdev/UnoKamikaze/internal/i18n"
 	"html"
 	"regexp"
 	"strconv"
@@ -20,12 +21,12 @@ func TestUserCache_HtmlEscapeAndEviction(t *testing.T) {
 	cache.Put(1, "Alice <alert>", "alice_evil")
 	cache.Put(2, "Bob & Co", "")
 
-	link1 := renderer.PlayerLink(1, game.PublicGameView{})
-	if !strings.Contains(link1, "Alice &lt;alert&gt; (@alice_evil)") {
+	link1 := renderer.PlayerLink(i18n.PT, 1, game.PublicGameView{})
+	if !strings.Contains(link1, "Alice &lt;alert&gt;") || strings.Contains(link1, "alice_evil") {
 		t.Errorf("expected escaped html link, got: %s", link1)
 	}
 
-	link2 := renderer.PlayerLink(2, game.PublicGameView{})
+	link2 := renderer.PlayerLink(i18n.PT, 2, game.PublicGameView{})
 	if !strings.Contains(link2, "Bob &amp; Co") {
 		t.Errorf("expected escaped html link, got: %s", link2)
 	}
@@ -33,7 +34,7 @@ func TestUserCache_HtmlEscapeAndEviction(t *testing.T) {
 	// Put 3rd -> 1 should be evicted from cache and fallback to Jogador 1
 	cache.Put(3, "Carol", "carol")
 
-	link1Fallback := renderer.PlayerLink(1, game.PublicGameView{})
+	link1Fallback := renderer.PlayerLink(i18n.PT, 1, game.PublicGameView{})
 	if !strings.Contains(link1Fallback, "Jogador 1") {
 		t.Errorf("expected evicted user to fallback to Jogador 1, got: %s", link1Fallback)
 	}
@@ -41,53 +42,44 @@ func TestUserCache_HtmlEscapeAndEviction(t *testing.T) {
 
 func TestCardRepr(t *testing.T) {
 	red7 := uno.Card{ID: "c1", Color: uno.Red, Rank: uno.Seven}
-	reprRed7 := CardRepr(red7)
+	reprRed7 := CardRepr(i18n.PT, red7)
 	if reprRed7 != "❤️ 7" {
 		t.Errorf("expected '❤️ 7', got %q", reprRed7)
 	}
 
 	wild := uno.Card{ID: "c2", Color: uno.NoColor, Rank: uno.Wild}
-	reprWild := CardRepr(wild)
+	reprWild := CardRepr(i18n.PT, wild)
 	if reprWild != "🌈 Coringa" {
 		t.Errorf("expected '🌈 Coringa', got %q", reprWild)
 	}
 
 	wild4 := uno.Card{ID: "c3", Color: uno.NoColor, Rank: uno.WildDrawFour}
-	reprWild4 := CardRepr(wild4)
+	reprWild4 := CardRepr(i18n.PT, wild4)
 	if reprWild4 != "🌈+4 Coringa Comprar 4" {
 		t.Errorf("expected '🌈+4 Coringa Comprar 4', got %q", reprWild4)
 	}
 
 	blueDraw := uno.Card{ID: "c4", Color: uno.Blue, Rank: uno.DrawTwo}
-	reprBlueDraw := CardRepr(blueDraw)
+	reprBlueDraw := CardRepr(i18n.PT, blueDraw)
 	if !strings.Contains(reprBlueDraw, "+2") {
 		t.Errorf("expected +2 in draw card, got %q", reprBlueDraw)
 	}
 }
 
 func TestRenderer_WelcomeAndHelp(t *testing.T) {
-	renderer := NewRenderer(nil)
-	welcome := renderer.RenderWelcome("ExampleBot")
+	welcome := renderWelcomeShort(i18n.PT) + renderHowTo(i18n.PT, "ExampleBot")
 	for _, expected := range []string{
-		"Bem-vindo ao UnoKamikaze",
-		"<b>Siga estes passos:</b>",
+		"Bem-vindo ao Uno!",
 		"/newgame",
 		"/join",
 		"/start",
 		"@ExampleBot",
 		"<b>via @ExampleBot</b>",
-		"<b>Comandos do responsável pela partida:</b>",
 		"/close",
-		"/open",
-		"/kill",
-		"/kick",
-		"<b>Administradores do grupo:</b>",
-		"/importranking",
-		"<b>Regras</b>",
+		"📜 Regras",
 		"Empilhamento",
 		"Blefe do +4",
 		"Trocar cartas",
-		"/help",
 	} {
 		if !strings.Contains(welcome, expected) {
 			t.Fatalf("welcome is missing %q: %s", expected, welcome)
@@ -96,18 +88,18 @@ func TestRenderer_WelcomeAndHelp(t *testing.T) {
 	if strings.Contains(welcome, "<code>") {
 		t.Fatalf("welcome wraps commands in <code>, making them non-clickable: %s", welcome)
 	}
-	if strings.Contains(welcome, "V2") || strings.Contains(welcome, "Golang") || strings.Contains(welcome, "desenvolvida em Go") {
-		t.Fatalf("welcome exposed implementation details: %s", welcome)
+	if strings.Contains(welcome, "Kamikaze") {
+		t.Fatalf("welcome still says Kamikaze: %s", welcome)
 	}
 
-	help := renderer.RenderHelp("ExampleBot")
+	help := RenderHelpLang(i18n.PT, "ExampleBot")
 	if strings.Contains(help, "<code>/") {
 		t.Fatalf("help wraps commands in <code>, making them non-clickable: %s", help)
 	}
 	if strings.Count(help, "<blockquote>") != 2 || strings.Count(help, "</blockquote>") != 2 {
 		t.Fatalf("help blockquotes are malformed: %s", help)
 	}
-	for _, expected := range []string{"<b>/start</b>", "<b>/help</b>", "<b>/newgame</b>", "<b>/importranking</b>", "<b>/reset</b>", "Limpa partidas perdidas ou inacabadas", "@ExampleBot", "Go (Golang)", "@unopybot", "<b>Regras</b>", "Empilhamento", "Blefe do +4", "Trocar cartas"} {
+	for _, expected := range []string{"<b>/start</b>", "<b>/help</b>", "<b>/newgame</b>", "<b>/importranking</b>", "<b>/reset</b>", "Limpa partidas perdidas ou inacabadas", "@ExampleBot", "Go (Golang)", "@unopybot", "📜 Regras", "Empilhamento", "Blefe do +4", "Trocar cartas"} {
 		if !strings.Contains(help, expected) {
 			t.Fatalf("help is missing %q: %s", expected, help)
 		}
@@ -118,7 +110,7 @@ func TestRenderer_WelcomeAndHelp(t *testing.T) {
 }
 
 func TestRenderer_HelpListsEveryMenuCommand(t *testing.T) {
-	help := NewRenderer(nil).RenderHelp("ExampleBot")
+	help := RenderHelpLang(i18n.PT, "ExampleBot")
 	for _, id := range groupMenuOrder {
 		if !strings.Contains(help, commandName(id)) {
 			t.Fatalf("help is missing %s", commandName(id))
@@ -141,9 +133,12 @@ func TestRenderer_RenderLobbyAndState(t *testing.T) {
 		Phase:   uno.Lobby,
 	}
 
-	lobbyText := renderer.RenderLobby(lobbyView)
-	if !strings.Contains(lobbyText, "Alice") || !strings.Contains(lobbyText, "Bob") {
-		t.Errorf("expected players in lobby text: %s", lobbyText)
+	lobbyText := renderer.RenderLobby(i18n.PT, lobbyView)
+	if strings.Contains(lobbyText, "Alice") || strings.Contains(lobbyText, "Bob") || strings.Contains(lobbyText, "👑") {
+		t.Errorf("lobby must name no players and show no owner: %s", lobbyText)
+	}
+	if !strings.Contains(lobbyText, "Lobby iniciado!") {
+		t.Errorf("expected lobby title: %s", lobbyText)
 	}
 	if !strings.Contains(lobbyText, "/start") {
 		t.Errorf("expected /start mentioned for 2+ players: %s", lobbyText)
@@ -167,7 +162,7 @@ func TestRenderer_RenderLobbyAndState(t *testing.T) {
 		},
 	}
 
-	stateText := renderer.RenderPublicState(playView)
+	stateText := renderer.RenderPublicState(i18n.PT, playView)
 	if strings.Contains(stateText, "UnoKamikaze") {
 		t.Errorf("expected no UnoKamikaze header in state text: %s", stateText)
 	}
@@ -189,7 +184,7 @@ func TestRenderer_RenderLobbyAndState(t *testing.T) {
 
 	reverseView := playView
 	reverseView.Direction = -1
-	reverseText := renderer.RenderPublicState(reverseView)
+	reverseText := renderer.RenderPublicState(i18n.PT, reverseView)
 	if strings.Contains(reverseText, "Direção:") || strings.Contains(reverseText, "Sentido anti-horário") {
 		t.Errorf("expected no redundant reverse direction line: %s", reverseText)
 	}
@@ -226,7 +221,7 @@ func TestRenderer_RenderActionConfirmation(t *testing.T) {
 		},
 	}
 
-	text := renderer.RenderActionConfirmation(10, uno.Action{Type: uno.PlayCard, PlayerID: 10}, outcome)
+	text := renderer.RenderActionConfirmation(i18n.PT, 10, uno.Action{Type: uno.PlayCard, PlayerID: 10}, outcome)
 	if !strings.Contains(text, "Vez de:") || !strings.Contains(text, "Bob") {
 		t.Errorf("unexpected action confirmation text: %s", text)
 	}
@@ -254,7 +249,7 @@ func TestRenderer_RenderCallBluffConfirmation(t *testing.T) {
 			{Type: uno.CardsDrawn, PlayerID: 10, Count: 4},
 		},
 	}
-	textCaught := renderer.RenderActionConfirmation(20, uno.Action{Type: uno.CallBluff, PlayerID: 20}, outcomeCaught)
+	textCaught := renderer.RenderActionConfirmation(i18n.PT, 20, uno.Action{Type: uno.CallBluff, PlayerID: 20}, outcomeCaught)
 	if !strings.Contains(textCaught, "Blefe pego!") || !strings.Contains(textCaught, "Alice") ||
 		!strings.Contains(textCaught, "4 cartas") || !strings.Contains(textCaught, "Vez de:") {
 		t.Errorf("unexpected caught confirmation text: %s", textCaught)
@@ -276,7 +271,7 @@ func TestRenderer_RenderCallBluffConfirmation(t *testing.T) {
 			{Type: uno.CardsDrawn, PlayerID: 20, Count: 6},
 		},
 	}
-	textFailed := renderer.RenderActionConfirmation(20, uno.Action{Type: uno.CallBluff, PlayerID: 20}, outcomeFailed)
+	textFailed := renderer.RenderActionConfirmation(i18n.PT, 20, uno.Action{Type: uno.CallBluff, PlayerID: 20}, outcomeFailed)
 	if !strings.Contains(textFailed, "não blefou!") || !strings.Contains(textFailed, "Alice") ||
 		!strings.Contains(textFailed, "Bob") || !strings.Contains(textFailed, "6 cartas") ||
 		!strings.Contains(textFailed, "Vez de:") {
@@ -313,18 +308,23 @@ func TestRendererMentionTargetsFollowResultingTurn(t *testing.T) {
 				Players: []game.PublicPlayer{{ID: 11, Active: true, CardCount: 1}, {ID: 22, Active: true, CardCount: 3}, {ID: 33}},
 				Order:   []uno.PlayerID{11, 22}, Placements: []uno.Placement{{PlayerID: 33, Position: 1, WentOut: true}},
 			}
-			text := r.RenderPublicState(v)
+			text := r.RenderPublicState(i18n.PT, v)
 			if tc.phase == uno.Lobby {
-				text = r.RenderLobby(v)
+				// The lobby mentions nobody: no names, no owner.
+				text = r.RenderLobby(i18n.PT, v)
+				if strings.Contains(text, "tg://user") {
+					t.Fatalf("lobby must not mention anyone: %s", text)
+				}
+			} else {
+				assertMentionTargets(t, text, cache, tc.real, 999)
 			}
-			assertMentionTargets(t, text, cache, tc.real, 999)
 			for _, action := range []uno.ActionType{uno.PlayCard, uno.DrawCard, uno.PassTurn, uno.ChooseColor} {
 				out := game.Outcome{View: v, Events: []uno.Event{
 					{Type: uno.CardsDrawn, PlayerID: 11, Count: 2},
 					{Type: uno.PlayerSkipped, PlayerID: 22},
 					{Type: uno.PlayerWon, PlayerID: 33, Position: 1},
 				}}
-				confirmation := r.RenderActionConfirmation(11, uno.Action{Type: action, Color: uno.Blue}, out)
+				confirmation := r.RenderActionConfirmation(i18n.PT, 11, uno.Action{Type: action, Color: uno.Blue}, out)
 				if confirmation != "" {
 					assertMentionTargets(t, confirmation, cache, tc.real, 999)
 				}
@@ -338,14 +338,21 @@ func TestRendererMentionTargetsFollowResultingTurn(t *testing.T) {
 
 func assertMentionTargets(t *testing.T, text string, cache *UserCache, real uno.PlayerID, botID int64) {
 	t.Helper()
-	links := regexp.MustCompile(`<a href="tg://user\?id=([0-9]+)">([^<]*)</a>`).FindAllStringSubmatch(text, -1)
+	links := regexp.MustCompile(`<a href="tg://user\?id=([0-9]+)">(?:<b>)?([^<]*)(?:</b>)?</a>`).FindAllStringSubmatch(text, -1)
 	if len(links) == 0 {
 		t.Fatalf("missing mentions: %s", text)
 	}
 	for _, link := range links {
 		found := false
 		for _, id := range []uno.PlayerID{11, 22, 33} {
-			if link[2] != html.EscapeString(cache.GetRawName(id)) {
+			known := false
+			for _, lang := range i18n.All {
+				if link[2] == html.EscapeString(cache.GetRawNameLang(lang, id)) {
+					known = true
+					break
+				}
+			}
+			if !known {
 				continue
 			}
 			found = true
@@ -367,14 +374,14 @@ func TestRendererMissingIdentityAndContext(t *testing.T) {
 	r := NewRenderer(nil)
 	r.userCache.Put(11, "A <&>", "")
 	view := game.PublicGameView{Phase: uno.TakingTurn, CurrentTurn: 11}
-	if got := r.PlayerLink(11, view); got != "A &lt;&amp;&gt;" {
+	if got := r.PlayerLink(i18n.PT, 11, view); got != "A &lt;&amp;&gt;" {
 		t.Fatalf("renderer without bot identity: %s", got)
 	}
 	r.SetBotID(999)
-	if got := r.PlayerLink(11, game.PublicGameView{}); got != `<a href="tg://user?id=999">A &lt;&amp;&gt;</a>` {
+	if got := r.PlayerLink(i18n.PT, 11, game.PublicGameView{}); got != `<a href="tg://user?id=999">A &lt;&amp;&gt;</a>` {
 		t.Fatal(got)
 	}
-	if got := r.PlayerLink(44, game.PublicGameView{}); got != `<a href="tg://user?id=999">Jogador 44</a>` {
+	if got := r.PlayerLink(i18n.PT, 44, game.PublicGameView{}); got != `<a href="tg://user?id=999">Jogador 44</a>` {
 		t.Fatal(got)
 	}
 }
@@ -382,7 +389,7 @@ func TestRendererMissingIdentityAndContext(t *testing.T) {
 func TestGameButtonsRespectLifecycle(t *testing.T) {
 	for _, phase := range []uno.Phase{uno.Lobby, uno.TakingTurn, uno.ChoosingColor, uno.Finished} {
 		v := game.PublicGameView{GameID: "context", Phase: phase}
-		markup := makeGameButtons(v)
+		markup := makeGameButtons(i18n.PT, v)
 		if phase == uno.Finished {
 			if markup != nil {
 				t.Fatal("terminal keyboard")
@@ -406,7 +413,7 @@ func TestGameButtonsRespectLifecycle(t *testing.T) {
 			}
 		}
 		v.Closed = true
-		if makeGameButtons(v) != nil {
+		if makeGameButtons(i18n.PT, v) != nil {
 			t.Fatal("closed view offered keyboard")
 		}
 	}
@@ -440,7 +447,7 @@ func TestRenderer_RenderGroupConfig(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := r.RenderGroupConfig(groups.Config{ChatID: 42, RankingSystem: tc.system}, true)
+			got := r.RenderGroupConfig(i18n.PT, groups.Config{ChatID: 42, RankingSystem: tc.system}, true)
 
 			if !strings.Contains(got, "⚙️ <b>Configuração do Grupo</b>") {
 				t.Fatalf("missing title in: %s", got)

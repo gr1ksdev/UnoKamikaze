@@ -11,7 +11,7 @@ type mockBotAPI struct {
 	mu sync.Mutex
 
 	GetMeCalls         int
-	MeUser             *telego.User
+	MeUser             *telego.BotFullInfo
 	MeErr              error
 	WebhookInfo        *telego.WebhookInfo
 	WebhookErr         error
@@ -28,6 +28,13 @@ type mockBotAPI struct {
 	SentMessages            []telego.SendMessageParams
 	SentRichMessages        []telego.SendRichMessageParams
 	SendRichMessageErr      error
+	SendRichMessageErrs     []error
+	RichPhotoFileID         string
+	EditMessageErr          error
+	EditRichMessageErr      error
+	SentRichDrafts          []telego.SendRichMessageDraftParams
+	SendRichDraftErr        error
+	RichCallOrder           []string
 	SentStickers            []telego.SendStickerParams
 	SentPhotos              []telego.SendPhotoParams
 	SendPhotoErr            error
@@ -57,9 +64,9 @@ type mockBotAPI struct {
 
 func newMockBotAPI() *mockBotAPI {
 	return &mockBotAPI{
-		MeUser: &telego.User{
+		MeUser: &telego.BotFullInfo{
 			ID:                    12345,
-			FirstName:             "UnoKamikaze",
+			FirstName:             "Uno",
 			Username:              "unokamikaze",
 			SupportsInlineQueries: true,
 		},
@@ -72,7 +79,7 @@ func newMockBotAPI() *mockBotAPI {
 	}
 }
 
-func (m *mockBotAPI) GetMe(ctx context.Context) (*telego.User, error) {
+func (m *mockBotAPI) GetMe(ctx context.Context) (*telego.BotFullInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.GetMeCalls++
@@ -192,16 +199,42 @@ func (m *mockBotAPI) SendMessage(ctx context.Context, params *telego.SendMessage
 	return &telego.Message{MessageID: len(m.SentMessages)}, nil
 }
 
+func (m *mockBotAPI) SendRichMessageDraft(ctx context.Context, params *telego.SendRichMessageDraftParams) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if params != nil {
+		m.SentRichDrafts = append(m.SentRichDrafts, *params)
+	}
+	m.RichCallOrder = append(m.RichCallOrder, "draft")
+	return m.SendRichDraftErr
+}
+
 func (m *mockBotAPI) SendRichMessage(ctx context.Context, params *telego.SendRichMessageParams) (*telego.Message, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if params != nil {
 		m.SentRichMessages = append(m.SentRichMessages, *params)
 	}
+	m.RichCallOrder = append(m.RichCallOrder, "final")
+	if len(m.SendRichMessageErrs) > 0 {
+		err := m.SendRichMessageErrs[0]
+		m.SendRichMessageErrs = m.SendRichMessageErrs[1:]
+		if err != nil {
+			return nil, err
+		}
+	}
 	if m.SendRichMessageErr != nil {
 		return nil, m.SendRichMessageErr
 	}
-	return &telego.Message{MessageID: len(m.SentRichMessages)}, nil
+	msg := &telego.Message{MessageID: len(m.SentRichMessages)}
+	if m.RichPhotoFileID != "" {
+		msg.RichMessage = &telego.RichMessage{Blocks: []telego.RichBlock{
+			&telego.RichBlockPhoto{Type: telego.BlockTypePhoto, Photo: []telego.PhotoSize{
+				{FileID: "small_" + m.RichPhotoFileID}, {FileID: m.RichPhotoFileID},
+			}},
+		}}
+	}
+	return msg, nil
 }
 
 func (m *mockBotAPI) SendSticker(ctx context.Context, params *telego.SendStickerParams) (*telego.Message, error) {
@@ -254,8 +287,25 @@ func (m *mockBotAPI) EditMessageText(ctx context.Context, params *telego.EditMes
 	defer m.mu.Unlock()
 	if params != nil {
 		m.EditedMessages = append(m.EditedMessages, *params)
+		if params.RichMessage != nil && m.EditRichMessageErr != nil {
+			return nil, m.EditRichMessageErr
+		}
 	}
-	return &telego.Message{MessageID: 1}, nil
+	if m.EditMessageErr != nil {
+		return nil, m.EditMessageErr
+	}
+	msg := &telego.Message{MessageID: 1}
+	if params != nil {
+		msg.MessageID = params.MessageID
+	}
+	if m.RichPhotoFileID != "" {
+		msg.RichMessage = &telego.RichMessage{Blocks: []telego.RichBlock{
+			&telego.RichBlockPhoto{Type: telego.BlockTypePhoto, Photo: []telego.PhotoSize{
+				{FileID: "small_" + m.RichPhotoFileID}, {FileID: m.RichPhotoFileID},
+			}},
+		}}
+	}
+	return msg, nil
 }
 
 func (m *mockBotAPI) EditMessageReplyMarkup(ctx context.Context, params *telego.EditMessageReplyMarkupParams) (*telego.Message, error) {

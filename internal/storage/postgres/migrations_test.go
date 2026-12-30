@@ -118,3 +118,38 @@ func TestMigrationErrorPreservesCauseAndRedactsSensitiveDetails(t *testing.T) {
 		t.Fatal(wrapped)
 	}
 }
+
+// Migration 0020 converts Colocação accumulations to base 5 exactly once:
+// the ledger runs it a single time, completed games are stamped policy v2
+// (so their rows are guarded even if the SQL were replayed), and Vitória
+// plus duel records are excluded.
+func TestBaseFiveMigrationGuards(t *testing.T) {
+	list, err := migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sql string
+	for _, m := range list {
+		if strings.Contains(m.name, "0020_") {
+			sql = m.sql
+		}
+	}
+	if sql == "" {
+		t.Fatal("migration 0020 missing")
+	}
+	for _, want := range []string{
+		"ranking_system = 'updated'",
+		"room_type <> 'duel'",
+		"policy_version = 'completed-placements-v1'",
+		"policy_version = 'completed-placements-v2'",
+		"player_group_monthly_stats",
+		"player_individual_stats",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Fatalf("migration 0020 missing %q", want)
+		}
+	}
+	if strings.Contains(sql, "'legacy'") {
+		t.Fatal("migration 0020 must not touch Vitória")
+	}
+}

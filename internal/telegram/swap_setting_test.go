@@ -39,7 +39,7 @@ func TestSwapHandsPrecedenceAtCreation(t *testing.T) {
 
 			h.cmdHandler.HandleMessage(ctx, &telego.Message{
 				Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-				From: &telego.User{ID: 10, FirstName: "Player"},
+				From: &telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Player"},
 				Text: "/newgame@unokamikaze",
 			})
 			summary, err := h.svc.FindChatGame(ctx, game.ChatID(chatID))
@@ -68,7 +68,7 @@ func TestSwapHandsX1FollowsGroup(t *testing.T) {
 
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup", Title: "Grupo"},
-		From: &telego.User{ID: 10, FirstName: "Player"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Player"},
 		Text: "/x1new@unokamikaze",
 	})
 	summary, err := h.svc.FindChatGame(ctx, game.ChatID(chatID))
@@ -92,7 +92,7 @@ func TestSwapHandsChangeDoesNotTouchRunningGame(t *testing.T) {
 	h.api.ChatMembers[10] = &telego.ChatMemberAdministrator{Status: telego.MemberStatusAdministrator}
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: 10, FirstName: "Admin"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Admin"},
 		Text: "/newgame@unokamikaze",
 	})
 	summary, err := h.svc.FindChatGame(ctx, game.ChatID(chatID))
@@ -101,7 +101,7 @@ func TestSwapHandsChangeDoesNotTouchRunningGame(t *testing.T) {
 	}
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_swap_off",
-		From:    telego.User{ID: 10, FirstName: "Admin"},
+		From:    telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Admin"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID, Type: "supergroup"}, MessageID: 99},
 		Data:    fmt.Sprintf("cfg_swap_off_%d", chatID),
 	})
@@ -127,7 +127,7 @@ func TestSwapHandsSettingsPermission(t *testing.T) {
 
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
 		Chat: telego.Chat{ID: chatID, Type: "supergroup"},
-		From: &telego.User{ID: 10, FirstName: "Admin"},
+		From: &telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Admin"},
 		Text: "/settings@unokamikaze",
 	})
 	if got := h.api.LastSentMessage(); !strings.Contains(got, "herdado do global (desligada)") {
@@ -136,7 +136,7 @@ func TestSwapHandsSettingsPermission(t *testing.T) {
 
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_member",
-		From:    telego.User{ID: 11, FirstName: "Member"},
+		From:    telego.User{LanguageCode: "pt-br", ID: 11, FirstName: "Member"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID, Type: "supergroup"}, MessageID: 99},
 		Data:    fmt.Sprintf("cfg_swap_on_%d", chatID),
 	})
@@ -147,7 +147,7 @@ func TestSwapHandsSettingsPermission(t *testing.T) {
 
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_admin",
-		From:    telego.User{ID: 10, FirstName: "Admin"},
+		From:    telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Admin"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID, Type: "supergroup"}, MessageID: 99},
 		Data:    fmt.Sprintf("cfg_swap_on_%d", chatID),
 	})
@@ -174,7 +174,7 @@ func TestSwapGlobalOwnerOnly(t *testing.T) {
 
 	// No owner configured: even the future owner gets silence.
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
-		Chat: private, From: &telego.User{ID: ownerID, FirstName: "Gabriel"}, Text: "/swap off",
+		Chat: private, From: &telego.User{LanguageCode: "pt-br", ID: ownerID, FirstName: "Gabriel"}, Text: "/swap off",
 	})
 	if len(h.api.SentMessages) != 0 || !h.groupRepo.globalSwapOn {
 		t.Fatal("/swap answered or changed state without OWNER_ID")
@@ -184,7 +184,7 @@ func TestSwapGlobalOwnerOnly(t *testing.T) {
 
 	// Non-owner in private: silent, no change.
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
-		Chat: telego.Chat{ID: 888, Type: "private"}, From: &telego.User{ID: 888, FirstName: "Outro"}, Text: "/swap off",
+		Chat: telego.Chat{ID: 888, Type: "private"}, From: &telego.User{LanguageCode: "pt-br", ID: 888, FirstName: "Outro"}, Text: "/swap off",
 	})
 	if len(h.api.SentMessages) != 0 || !h.groupRepo.globalSwapOn {
 		t.Fatal("non-owner /swap answered or changed state")
@@ -192,7 +192,7 @@ func TestSwapGlobalOwnerOnly(t *testing.T) {
 
 	// Owner in a group: ignored (private only).
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
-		Chat: telego.Chat{ID: -2005, Type: "supergroup"}, From: &telego.User{ID: ownerID, FirstName: "Gabriel"}, Text: "/swap@unokamikaze off",
+		Chat: telego.Chat{ID: -2005, Type: "supergroup"}, From: &telego.User{LanguageCode: "pt-br", ID: ownerID, FirstName: "Gabriel"}, Text: "/swap@unokamikaze off",
 	})
 	if !h.groupRepo.globalSwapOn {
 		t.Fatal("group /swap changed the global default")
@@ -200,7 +200,7 @@ func TestSwapGlobalOwnerOnly(t *testing.T) {
 
 	// Owner in private: panel shows state and buttons.
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
-		Chat: private, From: &telego.User{ID: ownerID, FirstName: "Gabriel"}, Text: "/swap",
+		Chat: private, From: &telego.User{LanguageCode: "pt-br", ID: ownerID, FirstName: "Gabriel"}, Text: "/swap",
 	})
 	if got := h.api.LastSentMessage(); !strings.Contains(got, "padrão global") || !strings.Contains(got, "<b>ligada</b>") {
 		t.Fatalf("owner panel missing state: %s", got)
@@ -208,14 +208,14 @@ func TestSwapGlobalOwnerOnly(t *testing.T) {
 
 	// Owner turns it off by argument, then back on by button.
 	h.cmdHandler.HandleMessage(ctx, &telego.Message{
-		Chat: private, From: &telego.User{ID: ownerID, FirstName: "Gabriel"}, Text: "/swap off",
+		Chat: private, From: &telego.User{LanguageCode: "pt-br", ID: ownerID, FirstName: "Gabriel"}, Text: "/swap off",
 	})
 	if h.groupRepo.globalSwapOn {
 		t.Fatal("/swap off did not change the global default")
 	}
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_gswap_on",
-		From:    telego.User{ID: ownerID, FirstName: "Gabriel"},
+		From:    telego.User{LanguageCode: "pt-br", ID: ownerID, FirstName: "Gabriel"},
 		Message: &telego.Message{Chat: private, MessageID: 50},
 		Data:    "gswap_on",
 	})
@@ -226,7 +226,7 @@ func TestSwapGlobalOwnerOnly(t *testing.T) {
 	// Non-owner pressing a stale global button: refused, no change.
 	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
 		ID:      "cb_gswap_evil",
-		From:    telego.User{ID: 888, FirstName: "Outro"},
+		From:    telego.User{LanguageCode: "pt-br", ID: 888, FirstName: "Outro"},
 		Message: &telego.Message{Chat: telego.Chat{ID: 888, Type: "private"}, MessageID: 51},
 		Data:    "gswap_off",
 	})
