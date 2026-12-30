@@ -133,8 +133,8 @@ func TestStartAndDeal(t *testing.T) {
 		t.Fatal("deal count")
 	}
 	for i, p := range s.Players {
-		if len(p.Hand) != 7 || p.Hand[0] != s.Cards[i].ID {
-			t.Fatal("not round-robin")
+		if len(p.Hand) != 7 || p.Hand[0] != s.Cards[i*7].ID {
+			t.Fatal("not block dealt")
 		}
 	}
 	if s.DrawPile[0] != s.Cards[22].ID {

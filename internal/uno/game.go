@@ -285,16 +285,15 @@ func (g *Game) start(s *State, dealer PlayerID, events *[]Event) error {
 		return ErrDeckEmpty
 	}
 	g.shuffle(s.DrawPile)
-	// Round-robin dealing starts to the dealer's left.
-	for range 7 {
-		for i := 1; i <= len(s.Order); i++ {
-			cards, err := g.draw(s, 1)
-			if err != nil {
-				return err
-			}
-			p := s.player(s.next(dealer, i))
-			p.Hand = append(p.Hand, cards...)
+	// Block dealing, like the original Python bot: each player receives all
+	// 7 cards at once, starting to the dealer's left.
+	for i := 1; i <= len(s.Order); i++ {
+		cards, err := g.draw(s, 7)
+		if err != nil {
+			return err
 		}
+		p := s.player(s.next(dealer, i))
+		p.Hand = append(p.Hand, cards...)
 	}
 	// A finite search handles custom decks containing only +4 after dealing.
 	var top Card

@@ -13,12 +13,18 @@ func blockService(t *testing.T) (*Service, PublicGameView) {
 	t.Helper()
 	s := testService(t)
 	s.manager.newGame = func(id uno.GameID, rules uno.Rules) (*uno.Game, error) {
+		// Block dealing: player 1 receives the first 7 cards, player 2 the next 7.
 		cards := []uno.Card{
 			{ID: "swap", Rank: uno.SwapHands},
-			{ID: "p2red", Color: uno.Red, Rank: uno.Zero},
 			{ID: "p1blue", Color: uno.Blue, Rank: uno.One},
-			{ID: "p2skip", Color: uno.Red, Rank: uno.Skip},
 		}
+		for i := len(cards); i < 7; i++ {
+			cards = append(cards, uno.Card{ID: uno.CardID(fmt.Sprintf("fill%d", i)), Color: uno.Blue, Rank: uno.Nine})
+		}
+		cards = append(cards,
+			uno.Card{ID: "p2red", Color: uno.Red, Rank: uno.Zero},
+			uno.Card{ID: "p2skip", Color: uno.Red, Rank: uno.Skip},
+		)
 		for i := len(cards); i < 14; i++ {
 			cards = append(cards, uno.Card{ID: uno.CardID(fmt.Sprintf("fill%d", i)), Color: uno.Blue, Rank: uno.Nine})
 		}
