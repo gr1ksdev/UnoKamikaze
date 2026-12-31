@@ -374,8 +374,19 @@ func (h *CallbackHandler) handleRankingDeleteCallback(ctx context.Context, cq *t
 	}
 }
 
-// isChatAdmin asks Telegram whether the user administers the chat.
+// isBotOwner reports whether userID is the configured bot owner
+// (OWNER_ID). The owner counts as a group administrator everywhere the
+// bot checks for one, in any group, without granting any in-game power.
+func isBotOwner(ownerID, userID int64) bool {
+	return ownerID > 0 && userID == ownerID
+}
+
+// isChatAdmin asks Telegram whether the user administers the chat. The
+// configured bot owner always counts as an administrator.
 func (h *CallbackHandler) isChatAdmin(ctx context.Context, userID, chatID int64) bool {
+	if isBotOwner(h.ownerID, userID) {
+		return true
+	}
 	if h.bot == nil {
 		return false
 	}
@@ -514,8 +525,12 @@ func groupStatsSubtitle(lang i18n.Lang, rank int, groupTitle string) string {
 	return strings.Join(parts, " · ")
 }
 
-// isChatAdmin asks Telegram whether the user administers the chat.
+// isChatAdmin asks Telegram whether the user administers the chat. The
+// configured bot owner always counts as an administrator.
 func (h *CommandHandler) isChatAdmin(ctx context.Context, userID uno.PlayerID, chatID game.ChatID) bool {
+	if isBotOwner(h.ownerID, int64(userID)) {
+		return true
+	}
 	if h.bot == nil {
 		return false
 	}

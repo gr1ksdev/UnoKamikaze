@@ -160,3 +160,33 @@ func TestSetSwapHandsPermission(t *testing.T) {
 		t.Fatalf("invalid setting err=%v, want ErrInvalid", err)
 	}
 }
+
+// The bot owner (OWNER_ID) configures any group as if they were a group
+// admin, even as a plain member and even if the membership lookup would
+// fail; everyone else keeps the admin/installer rule.
+func TestOwnerCanConfigure(t *testing.T) {
+	r := &memoryRepo{c: Defaults(42)}
+	owner := Service{Repository: r, OwnerID: 777, LookupMembership: func(context.Context, int64, int64) (Membership, error) {
+		return Membership{Member: true}, nil
+	}}
+	if _, allowed, err := owner.CanConfigureUser(t.Context(), 42, 777); err != nil || !allowed {
+		t.Fatalf("owner CanConfigureUser allowed=%t err=%v", allowed, err)
+	}
+	if _, err := owner.SetRankingSystem(t.Context(), 42, 777, Legacy); err != nil {
+		t.Fatalf("owner SetRankingSystem: %v", err)
+	}
+	if _, err := owner.SetSwapHands(t.Context(), 42, 777, SwapOff); err != nil {
+		t.Fatalf("owner SetSwapHands: %v", err)
+	}
+	if _, allowed, _ := owner.CanConfigureUser(t.Context(), 42, 888); allowed {
+		t.Fatal("plain member must not configure")
+	}
+	if _, err := owner.SetRankingSystem(t.Context(), 42, 888, Updated); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("member SetRankingSystem err=%v, want ErrForbidden", err)
+	}
+	// Without OWNER_ID the same user is an ordinary member.
+	unset := Service{Repository: r, LookupMembership: owner.LookupMembership}
+	if _, allowed, _ := unset.CanConfigureUser(t.Context(), 42, 777); allowed {
+		t.Fatal("without OwnerID the user must not configure")
+	}
+}

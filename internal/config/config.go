@@ -39,7 +39,7 @@ type Config struct {
 	SkipTimePenalty time.Duration
 	MinTurnTime     time.Duration
 	WebAddr         string
-	OwnerID         int64 // Optional; zero disables owner-only commands such as /swap.
+	OwnerID         int64 // Optional; zero disables owner-only commands such as /swap and the owner's admin-equivalent group permissions.
 	// SendRatePerSecond caps message sends at Telegram's ~30/s global
 	// limit; sends queue instead of bursting into HTTP 429.
 	SendRatePerSecond int

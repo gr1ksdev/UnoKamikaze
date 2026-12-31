@@ -91,11 +91,17 @@ func (b *Bot) SetGroupConfigs(repository groups.Repository) {
 	b.updateGroupsService()
 }
 
-// SetOwnerID enables owner-only private commands such as /swap. Zero (the
-// default, no OWNER_ID) keeps them silent for everyone.
+// SetOwnerID configures the bot owner (OWNER_ID): owner-only private
+// commands such as /swap, plus administrator-equivalent permission in
+// every group (settings, ranking import, reset and the other admin
+// checks), even where the owner is a plain member. Zero (the default,
+// no OWNER_ID) disables both.
 func (b *Bot) SetOwnerID(ownerID int64) {
 	b.cmdHandler.ownerID = ownerID
 	b.cbHandler.ownerID = ownerID
+	if b.groupsService != nil {
+		b.groupsService.OwnerID = ownerID
+	}
 }
 
 func (b *Bot) SetKnownUsers(repository groups.UserRepository) {
@@ -143,6 +149,7 @@ func (b *Bot) updateGroupsService() {
 		Repository:       b.groupConfigs,
 		Global:           b.cmdHandler.globalSettings,
 		LookupMembership: b.lookupMembership,
+		OwnerID:          b.cmdHandler.ownerID,
 	}
 	b.groupsService = svc
 	b.cmdHandler.SetGroupsService(svc)

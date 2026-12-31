@@ -132,6 +132,15 @@ type Service struct {
 	Repository       Repository
 	Global           GlobalRepository
 	LookupMembership func(context.Context, int64, int64) (Membership, error)
+	// OwnerID is the bot owner's Telegram user ID (OWNER_ID), when
+	// configured. The owner may configure any group as if they were a
+	// group administrator, even where they are a plain member. Zero
+	// disables the bypass.
+	OwnerID int64
+}
+
+func (s Service) isOwner(userID int64) bool {
+	return s.OwnerID > 0 && userID == s.OwnerID
 }
 
 // GlobalSwapHands returns the bot-wide hand-swap default. Without a global
@@ -165,6 +174,9 @@ func (s Service) CanConfigureUser(ctx context.Context, chatID, userID int64) (Co
 	if err != nil {
 		return Config{}, false, err
 	}
+	if s.isOwner(userID) {
+		return c, true, nil
+	}
 	role, err := s.LookupMembership(ctx, chatID, userID)
 	if err != nil {
 		return Config{}, false, ErrForbidden
@@ -176,6 +188,9 @@ func (s Service) authorize(ctx context.Context, chatID, userID int64) error {
 	c, err := s.Repository.GetOrCreateGroupConfig(ctx, chatID)
 	if err != nil {
 		return err
+	}
+	if s.isOwner(userID) {
+		return nil
 	}
 	role, err := s.LookupMembership(ctx, chatID, userID)
 	if err != nil {

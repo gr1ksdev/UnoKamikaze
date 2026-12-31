@@ -89,8 +89,17 @@ func hasActiveGroupGame(ctx context.Context, svc *game.Service, chatID game.Chat
 	return err == nil && summary.Phase != uno.Finished
 }
 
-func checkGroupAdmin(ctx context.Context, bot BotAPI, chatID, userID int64) (bool, error) {
-	if bot == nil || chatID == 0 || userID <= 0 {
+// checkGroupAdmin reports whether the user may administer the group for
+// ranking-import purposes: a group administrator/creator, or the
+// configured bot owner (OWNER_ID) in any group.
+func checkGroupAdmin(ctx context.Context, bot BotAPI, chatID, userID, ownerID int64) (bool, error) {
+	if chatID == 0 || userID <= 0 {
+		return false, errors.New("invalid admin check")
+	}
+	if isBotOwner(ownerID, userID) {
+		return true, nil
+	}
+	if bot == nil {
 		return false, errors.New("invalid admin check")
 	}
 	roleCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -116,7 +125,7 @@ func (h *CommandHandler) handleImportRanking(ctx context.Context, msg *telego.Me
 		return
 	}
 
-	isAdmin, err := checkGroupAdmin(ctx, h.bot, chatID, msg.From.ID)
+	isAdmin, err := checkGroupAdmin(ctx, h.bot, chatID, msg.From.ID, h.ownerID)
 	if err != nil {
 		h.logger.WarnContext(ctx, "failed to verify admin permission for /importranking", "chat_id", chatID, "user_id", msg.From.ID, "error", err)
 		h.reply(ctx, chatID, "❌ Não foi possível confirmar sua permissão de administrador. Tente novamente.", nil)
@@ -309,7 +318,7 @@ func (h *CallbackHandler) handleImportCallback(ctx context.Context, cq *telego.C
 		return
 	}
 	chatID := cq.Message.GetChat().ID
-	isAdmin, err := checkGroupAdmin(ctx, h.bot, chatID, cq.From.ID)
+	isAdmin, err := checkGroupAdmin(ctx, h.bot, chatID, cq.From.ID, h.ownerID)
 	if err != nil {
 		answer("❌ Não foi possível confirmar sua permissão de administrador.", true)
 		return

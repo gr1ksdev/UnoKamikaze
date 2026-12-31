@@ -42,8 +42,9 @@ func (h *CommandHandler) HandleReset(ctx context.Context, msg *telego.Message, r
 	if summary, err := h.service.FindChatGame(ctx, chatID); err == nil {
 		isOwner = summary.OwnerID == actorID
 	}
-	isAdmin := false
-	if !isOwner {
+	// The bot owner (OWNER_ID) resets as if they were a group admin.
+	isAdmin := isBotOwner(h.ownerID, msg.From.ID)
+	if !isOwner && !isAdmin {
 		roleCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		member, err := h.bot.GetChatMember(roleCtx, &telego.GetChatMemberParams{
 			ChatID: telego.ChatID{ID: msg.Chat.ID},
@@ -289,9 +290,10 @@ func (h *CommandHandler) handleCancelar(ctx context.Context, actorID uno.PlayerI
 		return
 	}
 
-	isAdmin := false
+	// The bot owner (OWNER_ID) cancels as if they were a group admin.
+	isAdmin := isBotOwner(h.ownerID, int64(actorID))
 	isCreatorOrOwner := actorID == summary.OwnerID || actorID == summary.CreatorID
-	if !isCreatorOrOwner {
+	if !isCreatorOrOwner && !isAdmin {
 		membership, err := lookupMembershipAPI(ctx, h.bot, int64(chatID), int64(actorID))
 		if err != nil {
 			h.logger.WarnContext(ctx, "failed to verify cancel permission", "chat_id", chatID, "user_id", actorID, "error", err.Error())
@@ -498,8 +500,9 @@ func (h *CommandHandler) handleExpulsar(ctx context.Context, msg *telego.Message
 		h.reply(ctx, int64(chatID), i18n.T(langFrom(ctx), i18n.ErrConsultGame), nil)
 		return
 	}
-	actor := game.Actor{PlayerID: actorID, ChatID: chatID}
-	if !h.isChatAdmin(ctx, actorID, chatID) && view.OwnerID != actorID {
+	isAdmin := h.isChatAdmin(ctx, actorID, chatID)
+	actor := game.Actor{PlayerID: actorID, ChatID: chatID, ChatAdmin: isAdmin}
+	if !isAdmin && view.OwnerID != actorID {
 		h.reply(ctx, int64(chatID), i18n.T(langFrom(ctx), i18n.KickOnlyOwnerAdmin), nil)
 		return
 	}

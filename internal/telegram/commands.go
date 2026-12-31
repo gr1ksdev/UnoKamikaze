@@ -86,6 +86,7 @@ func (h *CommandHandler) getGroupsService() *groups.Service {
 			LookupMembership: func(ctx context.Context, chatID, userID int64) (groups.Membership, error) {
 				return lookupMembershipAPI(ctx, h.bot, chatID, userID)
 			},
+			OwnerID: h.ownerID,
 		}
 	}
 	return nil
