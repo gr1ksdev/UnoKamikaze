@@ -5,6 +5,7 @@ package postgres
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -338,7 +339,13 @@ VALUES(42, 1, 'updated', 1000, 1, 1, 'Player 1', $1),
 	// 6. Test idempotency of backfill query
 	for _, m := range list {
 		if m.name == "migrations/0006_monthly_ranking.up.sql" {
-			if _, err = s.pool.Exec(ctx, m.sql); err != nil {
+			// Migration 0021 widened the primary key with ranking_system,
+			// so the historical backfill's ON CONFLICT target is adapted
+			// here; the applied migration file itself is checksum-locked.
+			backfill := strings.Replace(m.sql,
+				"ON CONFLICT (chat_id, user_id, month_start) DO NOTHING",
+				"ON CONFLICT (chat_id, user_id, month_start, ranking_system) DO NOTHING", 1)
+			if _, err = s.pool.Exec(ctx, backfill); err != nil {
 				t.Fatalf("re-running migration 0006 failed idempotency: %v", err)
 			}
 			break

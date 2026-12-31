@@ -109,9 +109,9 @@ func (s *Store) RecordCompletedGame(ctx context.Context, result ranking.Result) 
 	}
 	status = r.ScoringStatus()
 	scored := status == ranking.StatusScored
-	if scored && r.RoomType == ranking.RoomGroup && system != string(r.RankingSystem) {
-		return ranking.Commit{}, ranking.ErrNeedsProductDecision
-	}
+	// A game scores into the system it started under, even if the group
+	// switched systems mid-game: both systems' data is preserved.
+	_ = system
 	var policy any
 	var scoredAt any
 	if r.PolicyVersion != "" {
@@ -224,9 +224,8 @@ func (s *Store) RecordCompletedGame(ctx context.Context, result ranking.Result) 
 			})
 		}
 		if len(eligible) > 0 && r.RoomType == ranking.RoomGroup {
-			// The WHERE guard skips rows whose stored ranking system
-			// differs; a short row count is the product-decision signal,
-			// exactly as the per-player RowsAffected check was.
+			// Accumulated rows are keyed by ranking system too, so a game
+			// always credits its own system without touching the other.
 			guard := func() func(pgconn.CommandTag) error {
 				return func(tag pgconn.CommandTag) error {
 					if tag.RowsAffected() != int64(len(eligible)) {
@@ -246,11 +245,10 @@ func (s *Store) RecordCompletedGame(ctx context.Context, result ranking.Result) 
 			writes = append(writes, batchWrite{
 				op: "update ranking",
 				sql: `INSERT INTO player_group_stats(chat_id,user_id,ranking_system,score_units,completed_games,wins,display_name,last_finished_at)
- VALUES` + valuesClause(len(eligible), 8) + ` ON CONFLICT(chat_id,user_id) DO UPDATE SET
+ VALUES` + valuesClause(len(eligible), 8) + ` ON CONFLICT(chat_id,user_id,ranking_system) DO UPDATE SET
  score_units=player_group_stats.score_units+EXCLUDED.score_units,completed_games=player_group_stats.completed_games+1,wins=player_group_stats.wins+EXCLUDED.wins,
  display_name=CASE WHEN EXCLUDED.last_finished_at>=player_group_stats.last_finished_at THEN EXCLUDED.display_name ELSE player_group_stats.display_name END,
- last_finished_at=GREATEST(player_group_stats.last_finished_at,EXCLUDED.last_finished_at),updated_at=now()
- WHERE player_group_stats.ranking_system=EXCLUDED.ranking_system`,
+ last_finished_at=GREATEST(player_group_stats.last_finished_at,EXCLUDED.last_finished_at),updated_at=now()`,
 				args:  args,
 				check: guard(),
 			})
@@ -266,11 +264,10 @@ func (s *Store) RecordCompletedGame(ctx context.Context, result ranking.Result) 
 			writes = append(writes, batchWrite{
 				op: "update monthly ranking",
 				sql: `INSERT INTO player_group_monthly_stats(chat_id,user_id,month_start,ranking_system,score_units,completed_games,wins,display_name,last_finished_at)
- VALUES` + valuesClause(len(eligible), 9) + ` ON CONFLICT(chat_id,user_id,month_start) DO UPDATE SET
+ VALUES` + valuesClause(len(eligible), 9) + ` ON CONFLICT(chat_id,user_id,month_start,ranking_system) DO UPDATE SET
  score_units=player_group_monthly_stats.score_units+EXCLUDED.score_units,completed_games=player_group_monthly_stats.completed_games+1,wins=player_group_monthly_stats.wins+EXCLUDED.wins,
  display_name=CASE WHEN EXCLUDED.last_finished_at>=player_group_monthly_stats.last_finished_at THEN EXCLUDED.display_name ELSE player_group_monthly_stats.display_name END,
- last_finished_at=GREATEST(player_group_monthly_stats.last_finished_at,EXCLUDED.last_finished_at),updated_at=now()
- WHERE player_group_monthly_stats.ranking_system=EXCLUDED.ranking_system`,
+ last_finished_at=GREATEST(player_group_monthly_stats.last_finished_at,EXCLUDED.last_finished_at),updated_at=now()`,
 				args:  args,
 				check: guard(),
 			})

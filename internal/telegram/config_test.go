@@ -14,13 +14,12 @@ import (
 )
 
 type mockGroupRepo struct {
-	mu                   sync.Mutex
-	configs              map[int64]groups.Config
-	conflictOnRankChange bool
-	globalSwapOn         bool
-	globalErr            error
-	deletedChats         []int64
-	migratedChats        [][2]int64
+	mu            sync.Mutex
+	configs       map[int64]groups.Config
+	globalSwapOn  bool
+	globalErr     error
+	deletedChats  []int64
+	migratedChats [][2]int64
 }
 
 func newMockGroupRepo() *mockGroupRepo {
@@ -44,9 +43,6 @@ func (m *mockGroupRepo) GetOrCreateGroupConfig(ctx context.Context, chatID int64
 func (m *mockGroupRepo) SetRankingSystem(ctx context.Context, chatID int64, system groups.RankingSystem) (groups.Config, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.conflictOnRankChange {
-		return groups.Config{}, groups.ErrNeedsProductDecision
-	}
 	c, ok := m.configs[chatID]
 	if !ok {
 		c = groups.Defaults(chatID)
@@ -303,6 +299,12 @@ func TestConfig_ActiveGamePreservesSnapshotOnConfigChange(t *testing.T) {
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 99},
 		Data:    fmt.Sprintf("cfg_rank_legacy_%d", chatID),
 	})
+	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
+		ID:      "cb2",
+		From:    telego.User{LanguageCode: "pt-br", ID: 10, FirstName: "Admin"},
+		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 99},
+		Data:    fmt.Sprintf("cfg_rankok_legacy_%d", chatID),
+	})
 
 	// Check that GroupConfig was updated in storage
 	cfg, _ := h.groupRepo.GetOrCreateGroupConfig(ctx, chatID)
@@ -353,6 +355,12 @@ func TestConfig_AdminCanOpenAndModify(t *testing.T) {
 		From:    telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Creator"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
 		Data:    fmt.Sprintf("cfg_rank_legacy_%d", chatID),
+	})
+	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
+		ID:      "cb_rank",
+		From:    telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Creator"},
+		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
+		Data:    fmt.Sprintf("cfg_rankok_legacy_%d", chatID),
 	})
 
 	cfg, _ := h.groupRepo.GetOrCreateGroupConfig(ctx, chatID)
@@ -430,6 +438,12 @@ func TestConfig_InstallerStillMemberCanConfigure(t *testing.T) {
 		From:    telego.User{LanguageCode: "pt-br", ID: installerID, FirstName: "Installer"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
 		Data:    fmt.Sprintf("cfg_rank_legacy_%d", chatID),
+	})
+	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
+		ID:      "cb_installer",
+		From:    telego.User{LanguageCode: "pt-br", ID: installerID, FirstName: "Installer"},
+		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
+		Data:    fmt.Sprintf("cfg_rankok_legacy_%d", chatID),
 	})
 
 	cfg, _ := h.groupRepo.GetOrCreateGroupConfig(ctx, chatID)
@@ -557,6 +571,12 @@ func TestConfig_RankingChangeKeepsHouseMode(t *testing.T) {
 		From:    telego.User{LanguageCode: "pt-br", ID: adminID},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
 		Data:    fmt.Sprintf("cfg_rank_legacy_%d", chatID),
+	})
+	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
+		ID:      "cb2",
+		From:    telego.User{LanguageCode: "pt-br", ID: adminID},
+		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
+		Data:    fmt.Sprintf("cfg_rankok_legacy_%d", chatID),
 	})
 	cfg, _ := h.groupRepo.GetOrCreateGroupConfig(ctx, chatID)
 	if cfg.RankingSystem != groups.Legacy {
@@ -775,41 +795,63 @@ func TestConfig_KnownUserObservedAtInteractionPoints(t *testing.T) {
 	}
 }
 
-// 24 (User Adjustment 1): Conflito ao trocar sistema de ranking retorna ErrNeedsProductDecision,
-// emite alerta claro e preserva a configuração anterior sem quebrar a UI.
-func TestConfig_RankingConflictReturnsErrNeedsProductDecision(t *testing.T) {
+// Trocar o sistema de ranking pede confirmação nos dois sentidos
+// (Gabriel, 2026-12-31): o primeiro clique só abre a confirmação sem
+// mudar nada, cancelar volta sem mudar, confirmar aplica a troca.
+func TestConfig_RankingSwitchAsksConfirmationBothWays(t *testing.T) {
 	h := newTestHarness()
 	ctx := t.Context()
 	chatID := int64(-1024)
 	adminID := int64(10)
 	h.api.ChatMembers[adminID] = &telego.ChatMemberOwner{Status: telego.MemberStatusCreator}
-
-	legacy := groups.Defaults(chatID)
-	legacy.RankingSystem = groups.Legacy
-	h.groupRepo.configs[chatID] = legacy
-
-	// Simulate that group already has accumulated scores in Legacy ranking
-	h.groupRepo.conflictOnRankChange = true
-
-	// Admin tries to switch ranking to Updated
-	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
-		ID:      "cb_conflict",
-		From:    telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Owner"},
-		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
-		Data:    fmt.Sprintf("cfg_rank_updated_%d", chatID),
-	})
-
-	if len(h.api.AnsweredCallbacks) == 0 {
-		t.Fatal("expected answered callback")
+	click := func(data string) {
+		h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
+			ID:      "cb_" + data,
+			From:    telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Owner"},
+			Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
+			Data:    data,
+		})
 	}
-	lastAnswer := h.api.AnsweredCallbacks[len(h.api.AnsweredCallbacks)-1]
-	if !lastAnswer.ShowAlert || !strings.Contains(lastAnswer.Text, "pontuações já acumuladas") {
-		t.Fatalf("expected conflict alert to user, got: %+v", lastAnswer)
+	system := func() groups.RankingSystem {
+		cfg, _ := h.groupRepo.GetOrCreateGroupConfig(ctx, chatID)
+		return cfg.RankingSystem
 	}
 
-	cfg, _ := h.groupRepo.GetOrCreateGroupConfig(ctx, chatID)
-	if cfg.RankingSystem != groups.Legacy {
-		t.Errorf("ranking system must be preserved on conflict, got %v", cfg.RankingSystem)
+	// Colocação (padrão) -> Vitória: primeiro clique só confirma.
+	click(fmt.Sprintf("cfg_rank_legacy_%d", chatID))
+	if system() != groups.Updated {
+		t.Fatalf("first click must not switch yet, got %v", system())
+	}
+	edited := h.api.EditedMessages[len(h.api.EditedMessages)-1]
+	if !strings.Contains(edited.Text, "Trocar o sistema de ranking?") ||
+		!strings.Contains(edited.Text, "Nada é apagado") {
+		t.Fatalf("expected confirmation text, got: %s", edited.Text)
+	}
+	if edited.ReplyMarkup == nil || len(edited.ReplyMarkup.InlineKeyboard) != 2 {
+		t.Fatalf("expected confirm/cancel buttons, got %+v", edited.ReplyMarkup)
+	}
+
+	// Cancelar não muda nada.
+	click(fmt.Sprintf("cfg_rankno_legacy_%d", chatID))
+	if system() != groups.Updated {
+		t.Fatalf("cancel must not switch, got %v", system())
+	}
+
+	// Confirmar aplica.
+	click(fmt.Sprintf("cfg_rank_legacy_%d", chatID))
+	click(fmt.Sprintf("cfg_rankok_legacy_%d", chatID))
+	if system() != groups.Legacy {
+		t.Fatalf("confirm must switch to Legacy, got %v", system())
+	}
+
+	// Vitória -> Colocação também pede confirmação.
+	click(fmt.Sprintf("cfg_rank_updated_%d", chatID))
+	if system() != groups.Legacy {
+		t.Fatalf("first click back must not switch yet, got %v", system())
+	}
+	click(fmt.Sprintf("cfg_rankok_updated_%d", chatID))
+	if system() != groups.Updated {
+		t.Fatalf("confirm must switch back to Updated, got %v", system())
 	}
 }
 
@@ -976,6 +1018,12 @@ func TestConfig_CallbackInNewlyCreatedGroup_ObservesUser(t *testing.T) {
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 200},
 		Data:    fmt.Sprintf("cfg_rank_legacy_%d", chatID),
 	})
+	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
+		ID:      "cb_new_group",
+		From:    telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "AdminCb", Username: "admin_cb"},
+		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 200},
+		Data:    fmt.Sprintf("cfg_rankok_legacy_%d", chatID),
+	})
 
 	// 1. Group config deve existir e ter sido alterada para Legacy
 	h.groupRepo.mu.Lock()
@@ -1049,6 +1097,12 @@ func TestConfig_DynamicCallbackUpdates(t *testing.T) {
 		From:    telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Admin"},
 		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
 		Data:    fmt.Sprintf("cfg_rank_updated_%d", chatID),
+	})
+	h.cbHandler.HandleCallback(ctx, &telego.CallbackQuery{
+		ID:      "cb_rank_updated",
+		From:    telego.User{LanguageCode: "pt-br", ID: adminID, FirstName: "Admin"},
+		Message: &telego.Message{Chat: telego.Chat{ID: chatID}, MessageID: 100},
+		Data:    fmt.Sprintf("cfg_rankok_updated_%d", chatID),
 	})
 
 	if len(h.api.EditedMessages) == 0 {

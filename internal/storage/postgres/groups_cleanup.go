@@ -184,14 +184,12 @@ func mergeGroupRows(ctx context.Context, tx pgx.Tx, oldChatID, newChatID int64, 
 			(chat_id, user_id, ranking_system, score_units, completed_games, wins, display_name, last_finished_at, updated_at)
 		  SELECT $2, user_id, ranking_system, score_units, completed_games, wins, display_name, last_finished_at, updated_at
 		  FROM player_group_stats WHERE chat_id = $1
-		  ON CONFLICT (chat_id, user_id) DO UPDATE SET
+		  ON CONFLICT (chat_id, user_id, ranking_system) DO UPDATE SET
 			score_units = player_group_stats.score_units + EXCLUDED.score_units,
 			completed_games = player_group_stats.completed_games + EXCLUDED.completed_games,
 			wins = player_group_stats.wins + EXCLUDED.wins,
 			display_name = CASE WHEN EXCLUDED.last_finished_at > player_group_stats.last_finished_at
 				THEN EXCLUDED.display_name ELSE player_group_stats.display_name END,
-			ranking_system = CASE WHEN EXCLUDED.last_finished_at > player_group_stats.last_finished_at
-				THEN EXCLUDED.ranking_system ELSE player_group_stats.ranking_system END,
 			last_finished_at = GREATEST(player_group_stats.last_finished_at, EXCLUDED.last_finished_at),
 			updated_at = now()`, &counts.GroupStats},
 		{`DELETE FROM player_group_stats WHERE chat_id = $1`, nil},
@@ -199,14 +197,12 @@ func mergeGroupRows(ctx context.Context, tx pgx.Tx, oldChatID, newChatID int64, 
 			(chat_id, user_id, month_start, ranking_system, score_units, completed_games, wins, display_name, last_finished_at, updated_at)
 		  SELECT $2, user_id, month_start, ranking_system, score_units, completed_games, wins, display_name, last_finished_at, updated_at
 		  FROM player_group_monthly_stats WHERE chat_id = $1
-		  ON CONFLICT (chat_id, user_id, month_start) DO UPDATE SET
+		  ON CONFLICT (chat_id, user_id, month_start, ranking_system) DO UPDATE SET
 			score_units = player_group_monthly_stats.score_units + EXCLUDED.score_units,
 			completed_games = player_group_monthly_stats.completed_games + EXCLUDED.completed_games,
 			wins = player_group_monthly_stats.wins + EXCLUDED.wins,
 			display_name = CASE WHEN EXCLUDED.last_finished_at > player_group_monthly_stats.last_finished_at
 				THEN EXCLUDED.display_name ELSE player_group_monthly_stats.display_name END,
-			ranking_system = CASE WHEN EXCLUDED.last_finished_at > player_group_monthly_stats.last_finished_at
-				THEN EXCLUDED.ranking_system ELSE player_group_monthly_stats.ranking_system END,
 			last_finished_at = GREATEST(player_group_monthly_stats.last_finished_at, EXCLUDED.last_finished_at),
 			updated_at = now()`, &counts.MonthlyStats},
 		{`DELETE FROM player_group_monthly_stats WHERE chat_id = $1`, nil},

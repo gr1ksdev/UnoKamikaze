@@ -380,14 +380,13 @@ func creditImportedEntryTx(ctx context.Context, tx pgx.Tx, chatID int64, monthSt
 	}
 	tag, err := tx.Exec(ctx, `INSERT INTO player_group_stats(chat_id,user_id,ranking_system,score_units,completed_games,wins,display_name,last_finished_at)
  VALUES($1,$2,'legacy',$3,$4,$5,$6,$7)
- ON CONFLICT(chat_id,user_id) DO UPDATE SET
+ ON CONFLICT(chat_id,user_id,ranking_system) DO UPDATE SET
   score_units=player_group_stats.score_units+EXCLUDED.score_units,
   completed_games=player_group_stats.completed_games+EXCLUDED.completed_games,
   wins=player_group_stats.wins+EXCLUDED.wins,
   display_name=CASE WHEN EXCLUDED.last_finished_at>=player_group_stats.last_finished_at THEN EXCLUDED.display_name ELSE player_group_stats.display_name END,
   last_finished_at=GREATEST(player_group_stats.last_finished_at,EXCLUDED.last_finished_at),
-  updated_at=now()
- WHERE player_group_stats.ranking_system='legacy'`,
+  updated_at=now()`,
 		chatID, userID, int64(score), completedGames, wins, displayName, at)
 	if err != nil {
 		return operationError(ctx, "credit group stats")
@@ -399,14 +398,13 @@ func creditImportedEntryTx(ctx context.Context, tx pgx.Tx, chatID int64, monthSt
 	monthStr := ranking.MonthDateString(monthStart)
 	tagMonthly, err := tx.Exec(ctx, `INSERT INTO player_group_monthly_stats(chat_id,user_id,month_start,ranking_system,score_units,completed_games,wins,display_name,last_finished_at)
  VALUES($1,$2,$3::date,'legacy',$4,$5,$6,$7,$8)
- ON CONFLICT(chat_id,user_id,month_start) DO UPDATE SET
+ ON CONFLICT(chat_id,user_id,month_start,ranking_system) DO UPDATE SET
   score_units=player_group_monthly_stats.score_units+EXCLUDED.score_units,
   completed_games=player_group_monthly_stats.completed_games+EXCLUDED.completed_games,
   wins=player_group_monthly_stats.wins+EXCLUDED.wins,
   display_name=CASE WHEN EXCLUDED.last_finished_at>=player_group_monthly_stats.last_finished_at THEN EXCLUDED.display_name ELSE player_group_monthly_stats.display_name END,
   last_finished_at=GREATEST(player_group_monthly_stats.last_finished_at,EXCLUDED.last_finished_at),
-  updated_at=now()
- WHERE player_group_monthly_stats.ranking_system='legacy'`,
+  updated_at=now()`,
 		chatID, userID, monthStr, int64(score), completedGames, wins, displayName, at)
 	if err != nil {
 		return operationError(ctx, "credit monthly group stats")

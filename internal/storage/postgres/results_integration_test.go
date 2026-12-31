@@ -119,22 +119,25 @@ func TestPendingPolicyDoesNotScore(t *testing.T) {
 		t.Fatal("cancelled scored", err)
 	}
 }
-func TestIncompatibleRankingRollsBack(t *testing.T) {
+
+// Um jogo pontua no sistema em que começou, mesmo se o grupo trocou de
+// sistema no meio: os acumulados dos dois sistemas coexistem.
+func TestGameScoresIntoItsOwnSystemAfterSwitch(t *testing.T) {
 	s := prepareRanking(t, groups.Legacy)
 	r := sampleResult("legacy", groups.Legacy)
 	if _, err := s.RecordCompletedGame(t.Context(), r); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.pool.Exec(t.Context(), `UPDATE group_configs SET ranking_system='updated' WHERE chat_id=42`); err != nil {
+	if _, err := s.SetRankingSystem(t.Context(), 42, groups.Updated); err != nil {
 		t.Fatal(err)
 	}
 	r = sampleResult("updated", groups.Updated)
-	if _, err := s.RecordCompletedGame(t.Context(), r); !errors.Is(err, ranking.ErrNeedsProductDecision) {
-		t.Fatal("systems mixed", err)
+	if _, err := s.RecordCompletedGame(t.Context(), r); err != nil {
+		t.Fatal("game of the new system refused", err)
 	}
 	var n int
 	s.pool.QueryRow(t.Context(), `SELECT count(*) FROM completed_games`).Scan(&n)
-	if n != 1 {
-		t.Fatal("incompatible game partially stored", n)
+	if n != 2 {
+		t.Fatal("games not stored", n)
 	}
 }

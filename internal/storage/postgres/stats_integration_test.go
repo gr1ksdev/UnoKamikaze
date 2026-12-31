@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gr1ksdev/UnoKamikaze/internal/groups"
+	"github.com/gr1ksdev/UnoKamikaze/internal/ranking"
 )
 
 // The monthly card reads only real scored games of the current month:
@@ -34,7 +35,7 @@ func TestReadMonthlyPlayerStats(t *testing.T) {
 	record("m2", now.Add(-2*time.Hour), 102, 101)
 	record("m3", now.Add(-time.Hour), 102, 101, 103)
 	// Last month must not count.
-	record("old", now.AddDate(0, -1, 0), 101, 102)
+	record("old", ranking.MonthStart(now).Add(-time.Hour), 101, 102)
 
 	stats, err := s.ReadMonthlyPlayerStats(ctx, 42, 101, groups.Updated, now)
 	if err != nil {

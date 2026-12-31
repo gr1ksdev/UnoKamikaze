@@ -17,7 +17,9 @@ var _ ranking.ReadRepository = (*Store)(nil)
 const eligibleMonthlyLatest = `
  SELECT DISTINCT ON (p.user_id) p.user_id,p.position,g.finished_at
  FROM completed_games g JOIN completed_game_players p ON p.game_id=g.game_id
+ LEFT JOIN group_configs gc ON gc.chat_id=g.chat_id
  WHERE g.chat_id=$1 AND g.scoring_status='scored'
+ AND g.ranking_system=COALESCE(gc.ranking_system,'legacy')
  AND g.finished_at >= $2::timestamptz AND g.finished_at < $3::timestamptz
  AND p.position IS NOT NULL
  AND ((p.final_status='went_out' AND p.went_out) OR (p.final_status='playing' AND NOT p.went_out))
@@ -37,16 +39,16 @@ func (s *Store) ListGroupRanking(ctx context.Context, chatID int64, at time.Time
 WITH latest AS (`+eligibleMonthlyLatest+`)
 SELECT COALESCE(c.ranking_system,'legacy'),
  COALESCE(r.user_id,0), COALESCE(r.display_name,''), COALESCE(r.score_units,0),
- COALESCE(r.completed_games,0), COALESCE(r.wins,0), COALESCE(r.total,0), COALESCE(r.compatible,true)
+ COALESCE(r.completed_games,0), COALESCE(r.wins,0), COALESCE(r.total,0)
 FROM (VALUES ($1::bigint)) AS requested(chat_id)
 LEFT JOIN group_configs c ON c.chat_id=requested.chat_id
 LEFT JOIN LATERAL (
  SELECT s.user_id,s.display_name,s.score_units,s.completed_games,s.wins,
  latest.position AS last_placement,latest.finished_at AS last_completed_game_at,
- count(*) OVER () AS total,
- bool_and(s.ranking_system=COALESCE(c.ranking_system,'legacy')) OVER () AS compatible
+ count(*) OVER () AS total
  FROM player_group_monthly_stats s LEFT JOIN latest ON latest.user_id=s.user_id
  WHERE s.chat_id=requested.chat_id AND s.month_start=$4::date
+ AND s.ranking_system=COALESCE(c.ranking_system,'legacy')
  ORDER BY s.score_units DESC,latest.position ASC NULLS LAST,latest.finished_at DESC NULLS LAST,s.user_id ASC LIMIT $5
 ) r ON true
 ORDER BY r.score_units DESC,r.last_placement ASC NULLS LAST,r.last_completed_game_at DESC NULLS LAST,r.user_id ASC`, chatID, ranking.MonthStart(at), ranking.MonthStart(at).AddDate(0, 1, 0), monthStart, ranking.MaxRankingEntries)
@@ -60,12 +62,8 @@ ORDER BY r.score_units DESC,r.last_placement ASC NULLS LAST,r.last_completed_gam
 	}
 	for rows.Next() {
 		var entry ranking.Entry
-		var compatible bool
-		if err := rows.Scan(&result.System, &entry.UserID, &entry.DisplayName, &entry.Score, &entry.CompletedGames, &entry.Wins, &result.Total, &compatible); err != nil {
+		if err := rows.Scan(&result.System, &entry.UserID, &entry.DisplayName, &entry.Score, &entry.CompletedGames, &entry.Wins, &result.Total); err != nil {
 			return ranking.GroupRanking{}, operationError(ctx, "read group ranking")
-		}
-		if !compatible {
-			return ranking.GroupRanking{}, ranking.ErrNeedsProductDecision
 		}
 		if entry.UserID != 0 {
 			result.Entries = append(result.Entries, entry)

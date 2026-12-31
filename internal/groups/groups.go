@@ -116,9 +116,8 @@ type CleanupRepository interface {
 }
 
 var (
-	ErrForbidden            = errors.New("groups: configuration permission denied")
-	ErrInvalid              = errors.New("groups: invalid configuration")
-	ErrNeedsProductDecision = errors.New("groups: cannot switch ranking system with existing accumulated scores")
+	ErrForbidden = errors.New("groups: configuration permission denied")
+	ErrInvalid   = errors.New("groups: invalid configuration")
 )
 
 // Membership must be asserted by a trusted platform adapter at action time.

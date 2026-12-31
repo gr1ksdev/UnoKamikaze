@@ -3,7 +3,6 @@
 package postgres
 
 import (
-	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -93,7 +92,7 @@ func TestListGroupRankingAccumulationIsolationAndHistory(t *testing.T) {
 	}
 }
 
-func TestListGroupRankingBoundAndIncompatibleSystem(t *testing.T) {
+func TestListGroupRankingBoundAndOtherSystemHidden(t *testing.T) {
 	s := prepareRanking(t, groups.Updated)
 	ctx := t.Context()
 	monthStart := ranking.MonthDateString(time.Now())
@@ -105,12 +104,14 @@ func TestListGroupRankingBoundAndIncompatibleSystem(t *testing.T) {
 	if err != nil || got.Total != 1000 || len(got.Entries) != ranking.MaxRankingEntries || got.Entries[0].Score != 1000 || got.Entries[len(got.Entries)-1].Score != 489 {
 		t.Fatal(got, err)
 	}
-	// Even incompatible rows beyond the returned prefix must fail closed.
+	// Rows of the other system are preserved but hidden: the ranking
+	// shows only the group's current system.
 	if _, err := s.pool.Exec(ctx, `UPDATE player_group_monthly_stats SET ranking_system='legacy' WHERE chat_id=42 AND user_id=1`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ListGroupRanking(ctx, 42, time.Time{}); !errors.Is(err, ranking.ErrNeedsProductDecision) {
-		t.Fatal("mixed systems accepted", err)
+	got, err = s.ListGroupRanking(ctx, 42, time.Time{})
+	if err != nil || got.Total != 999 {
+		t.Fatal("other-system row not hidden", got, err)
 	}
 }
 
@@ -141,5 +142,42 @@ func TestListGroupRankingAfterCommitFailure(t *testing.T) {
 	got, err = s.ListGroupRanking(ctx, 42, time.Time{})
 	if err != nil || got.Total != 3 || got.Entries[0].Score != 500 {
 		t.Fatal(got, err)
+	}
+}
+
+// Trocar o sistema com dados computados é permitido nos dois sentidos e
+// preserva os acumulados de cada sistema (Gabriel, 2026-12-31).
+func TestSetRankingSystemWithDataPreservesBothSystems(t *testing.T) {
+	s := prepareRanking(t, groups.Updated)
+	ctx := t.Context()
+	game := eligibleResult(t, groups.Updated, 2, 0, "completed")
+	game.GameID = "placement-game"
+	if _, err := s.RecordCompletedGame(ctx, game); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetRankingSystem(ctx, 42, groups.Legacy); err != nil {
+		t.Fatal("switch with placement data refused", err)
+	}
+	legacyGame := eligibleResult(t, groups.Legacy, 2, 0, "completed")
+	legacyGame.GameID = "victory-game"
+	if _, err := s.RecordCompletedGame(ctx, legacyGame); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ListGroupRanking(ctx, 42, time.Time{})
+	if err != nil || got.System != groups.Legacy || got.Total != 2 || got.Entries[0].Score != 100 {
+		t.Fatal("victory ranking wrong after switch", got, err)
+	}
+	if _, err := s.SetRankingSystem(ctx, 42, groups.Updated); err != nil {
+		t.Fatal("switch back with victory data refused", err)
+	}
+	got, err = s.ListGroupRanking(ctx, 42, time.Time{})
+	if err != nil || got.System != groups.Updated || got.Total != 2 || got.Entries[0].Score != 500 {
+		t.Fatal("placement data not preserved after switch back", got, err)
+	}
+	// A game that started under the other system still scores into it.
+	inFlight := eligibleResult(t, groups.Legacy, 2, 0, "completed")
+	inFlight.GameID = "in-flight-victory"
+	if _, err := s.RecordCompletedGame(ctx, inFlight); err != nil {
+		t.Fatal("in-flight game of other system refused", err)
 	}
 }

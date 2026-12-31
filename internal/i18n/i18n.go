@@ -328,7 +328,10 @@ const (
 	ErrChangeGlobal            Key = "err_change_global"
 	OnlyOwnerGlobal            Key = "only_owner_global"
 	RankingSystemInvalid       Key = "ranking_system_invalid"
-	RankingSystemLocked        Key = "ranking_system_locked"
+	RankingSwitchConfirm       Key = "ranking_switch_confirm"
+	BtnConfirmRankingSwitch    Key = "btn_confirm_ranking_switch"
+	BtnCancelRankingSwitch     Key = "btn_cancel_ranking_switch"
+	RankingSwitchCancelled     Key = "ranking_switch_cancelled"
 	RankingSystemChanged       Key = "ranking_system_changed"
 	SwapOptionInvalid          Key = "swap_option_invalid"
 	SwapNextGames              Key = "swap_next_games"
@@ -451,7 +454,7 @@ var Keys = []Key{
 	SettingsFooter, RankingPlacementTitle, RankingPlacementDesc, RankingVictoryTitle, RankingVictoryDesc, SwapOnTitle,
 	SwapOnDesc, SwapOffTitle, SwapOffDesc, SwapInheritTitle, SwapInheritDesc, GlobalSwapTitle,
 	GlobalSwapBody, SwapUsage, ErrConfigUnavailable, ErrGlobalConfigUnavailable, OnlyAdminsConfig, ErrChangeConfig,
-	ErrChangeGlobal, OnlyOwnerGlobal, RankingSystemInvalid, RankingSystemLocked, RankingSystemChanged, SwapOptionInvalid,
+	ErrChangeGlobal, OnlyOwnerGlobal, RankingSystemInvalid, RankingSwitchConfirm, BtnConfirmRankingSwitch, BtnCancelRankingSwitch, RankingSwitchCancelled, RankingSystemChanged, SwapOptionInvalid,
 	SwapNextGames, SwapGlobalToast, GroupWelcomeTitle, GroupWelcomeBody, InlineNoGameTitle, InlineNoGameDesc,
 	InlineNoGameText, InlineTapToPlay, InlineCardUnavailable, InlineGameState, InlinePlayCard, InlineClosedTitle,
 	InlineClosedDesc, InlineUnavailableTitle, InlineUnavailableDesc, InlineUnavailableText, InlineLobbyTitle, InlineLobbyDesc,

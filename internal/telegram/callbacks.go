@@ -319,7 +319,7 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 			return
 		}
 		chatIDStr = parts[2]
-	case "rank", "lang", "swap":
+	case "rank", "rankok", "rankno", "lang", "swap":
 		if len(parts) != 4 {
 			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 				CallbackQueryID: cq.ID,
@@ -400,64 +400,94 @@ func (h *CallbackHandler) handleConfigCallback(ctx context.Context, cq *telego.C
 			CallbackQueryID: cq.ID,
 		})
 
-	case "rank":
+	case "rank", "rankok", "rankno":
+		lang := langFrom(ctx)
 		var targetRank groups.RankingSystem
 		var rankName string
 		switch actionArg {
 		case "legacy":
 			targetRank = groups.Legacy
-			rankName = i18n.T(langFrom(ctx), i18n.RankingVictoryName)
+			rankName = i18n.T(lang, i18n.RankingVictoryName)
 		case "updated":
 			targetRank = groups.Updated
-			rankName = i18n.T(langFrom(ctx), i18n.RankingPlacementName)
+			rankName = i18n.T(lang, i18n.RankingPlacementName)
 		default:
 			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 				CallbackQueryID: cq.ID,
-				Text:            i18n.T(langFrom(ctx), i18n.RankingSystemInvalid),
+				Text:            i18n.T(lang, i18n.RankingSystemInvalid),
 				ShowAlert:       true,
 			})
+			return
+		}
+		answer := func(text string, alert bool) {
+			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
+				CallbackQueryID: cq.ID, Text: text, ShowAlert: alert,
+			})
+		}
+		edit := func(text string, buttons *telego.InlineKeyboardMarkup) {
+			_, _ = h.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
+				ChatID: telego.ChatID{ID: targetChatID}, MessageID: messageID,
+				Text: text, ParseMode: telego.ModeHTML, ReplyMarkup: buttons,
+			})
+		}
+		showConfig := func(cfg groups.Config) {
+			edit(h.renderer.RenderGroupConfig(lang, cfg, globalSwapHands(ctx, h.globalSettings, h.logger)),
+				makeGroupConfigButtons(lang, cfg))
+		}
+
+		// Switching systems always asks for confirmation first, in both
+		// directions and whether or not the group already has scores:
+		// "rank" only opens the confirmation, "rankok" applies the switch
+		// and "rankno" returns to the settings untouched. Authorization is
+		// re-checked on every step.
+		if actionType == "rankok" {
+			cfg, err := svc.SetRankingSystem(ctx, targetChatID, actorID, targetRank)
+			if errors.Is(err, groups.ErrForbidden) {
+				answer(i18n.T(lang, i18n.OnlyAdminsConfig), true)
+				return
+			}
+			if err != nil {
+				answer(i18n.T(lang, i18n.ErrChangeConfig), true)
+				return
+			}
+			showConfig(cfg)
+			answer(i18n.T(lang, i18n.RankingSystemChanged, rankName), false)
 			return
 		}
 
-		cfg, err := svc.SetRankingSystem(ctx, targetChatID, actorID, targetRank)
-		if errors.Is(err, groups.ErrForbidden) {
-			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-				CallbackQueryID: cq.ID,
-				Text:            i18n.T(langFrom(ctx), i18n.OnlyAdminsConfig),
-				ShowAlert:       true,
-			})
+		cfg, allowed, err := svc.CanConfigureUser(ctx, targetChatID, actorID)
+		if err != nil || !allowed {
+			answer(i18n.T(lang, i18n.OnlyAdminsConfig), true)
 			return
 		}
-		if errors.Is(err, groups.ErrNeedsProductDecision) {
-			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-				CallbackQueryID: cq.ID,
-				Text:            i18n.T(langFrom(ctx), i18n.RankingSystemLocked),
-				ShowAlert:       true,
-			})
-			return
-		}
-		if err != nil {
-			_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-				CallbackQueryID: cq.ID,
-				Text:            i18n.T(langFrom(ctx), i18n.ErrChangeConfig),
-				ShowAlert:       true,
-			})
+		if actionType == "rankno" || cfg.RankingSystem == targetRank {
+			showConfig(cfg)
+			if actionType == "rankno" {
+				answer(i18n.T(lang, i18n.RankingSwitchCancelled), false)
+			} else {
+				answer("", false)
+			}
 			return
 		}
 
-		text := h.renderer.RenderGroupConfig(langFrom(ctx), cfg, globalSwapHands(ctx, h.globalSettings, h.logger))
-		buttons := makeGroupConfigButtons(langFrom(ctx), cfg)
-		_, _ = h.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
-			ChatID:      telego.ChatID{ID: targetChatID},
-			MessageID:   messageID,
-			Text:        text,
-			ParseMode:   telego.ModeHTML,
-			ReplyMarkup: buttons,
-		})
-		_ = h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-			CallbackQueryID: cq.ID,
-			Text:            i18n.T(langFrom(ctx), i18n.RankingSystemChanged, rankName),
-		})
+		fromName := i18n.T(lang, i18n.RankingPlacementName)
+		if cfg.RankingSystem == groups.Legacy {
+			fromName = i18n.T(lang, i18n.RankingVictoryName)
+		}
+		edit(i18n.T(lang, i18n.RankingSwitchConfirm, fromName, rankName, fromName),
+			&telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{
+				{{
+					Text:         i18n.T(lang, i18n.BtnConfirmRankingSwitch),
+					Style:        telego.ButtonStyleSuccess,
+					CallbackData: "cfg_rankok_" + actionArg + "_" + chatIDStr,
+				}},
+				{{
+					Text:         i18n.T(lang, i18n.BtnCancelRankingSwitch),
+					Style:        telego.ButtonStyleDanger,
+					CallbackData: "cfg_rankno_" + actionArg + "_" + chatIDStr,
+				}},
+			}})
+		answer("", false)
 
 	case "swap":
 		setting := groups.SwapHandsSetting(actionArg)

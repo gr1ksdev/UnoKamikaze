@@ -65,19 +65,9 @@ func (s *Store) SetRankingSystem(ctx context.Context, chatID int64, system group
 		return c, nil
 	}
 
-	// Forbid changing ranking system if existing scores/stats would be incompatible.
-	var hasConflict bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(
-		SELECT 1 FROM player_group_stats WHERE chat_id=$1 AND ranking_system <> $2
-		UNION ALL
-		SELECT 1 FROM completed_games WHERE chat_id=$1 AND scoring_status='scored' AND ranking_system <> $2
-	)`, chatID, string(system)).Scan(&hasConflict)
-	if err != nil {
-		return groups.Config{}, operationError(ctx, "check ranking system compatibility")
-	}
-	if hasConflict {
-		return groups.Config{}, groups.ErrNeedsProductDecision
-	}
+	// Switching is always allowed (confirmed in the UI): accumulated
+	// scores of both systems coexist and the previous system's data is
+	// preserved untouched, ready to count again if the group switches back.
 
 	c, err := scanGroup(tx.QueryRow(ctx, `UPDATE group_configs SET
  ranking_system=$2,
